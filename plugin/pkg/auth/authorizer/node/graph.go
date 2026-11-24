@@ -22,6 +22,7 @@ import (
 	"time"
 
 	certsv1 "k8s.io/api/certificates/v1"
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/component-helpers/storage/ephemeral"
@@ -128,6 +129,7 @@ const (
 	vaVertexType
 	serviceAccountVertexType
 	pcrVertexType
+	microVMVertexType
 )
 
 var vertexTypes = map[vertexType]string{
@@ -142,6 +144,7 @@ var vertexTypes = map[vertexType]string{
 	vaVertexType:             "volumeattachment",
 	serviceAccountVertexType: "serviceAccount",
 	pcrVertexType:            "podcertificaterequest",
+	microVMVertexType:        "microvm",
 }
 
 // vertexTypeWithAuthoritativeIndex indicates which types of vertices can hold
@@ -157,6 +160,7 @@ var vertexTypeWithAuthoritativeIndex = map[vertexType]bool{
 	vaVertexType:             true,
 	serviceAccountVertexType: true,
 	pcrVertexType:            true,
+	microVMVertexType:        true,
 }
 
 // must be called under a write lock
@@ -515,6 +519,37 @@ func (g *Graph) DeletePodCertificateRequest(pcr *certsv1.PodCertificateRequest) 
 	g.lock.Lock()
 	defer g.lock.Unlock()
 	g.deleteVertexLocked(pcrVertexType, pcr.ObjectMeta.Namespace, pcr.ObjectMeta.Name)
+}
+
+// AddMicroVM sets up the MicroVM -> Node edge of a MicroVM bound to a node,
+// replacing the vertex of any earlier MicroVM with the same name. An unbound
+// MicroVM gets no vertex, so no node can act on it.
+func (g *Graph) AddMicroVM(vm *computev1alpha1.MicroVM) {
+	start := time.Now()
+	defer func() {
+		graphActionsDuration.WithLabelValues("AddMicroVM").Observe(time.Since(start).Seconds())
+	}()
+	g.lock.Lock()
+	defer g.lock.Unlock()
+
+	g.deleteVertexLocked(microVMVertexType, vm.Namespace, vm.Name)
+	if vm.Spec.NodeName == "" {
+		return
+	}
+	vmVertex := g.getOrCreateVertexLocked(microVMVertexType, vm.Namespace, vm.Name)
+	nodeVertex := g.getOrCreateVertexLocked(nodeVertexType, "", vm.Spec.NodeName)
+	g.addEdgeLocked(vmVertex, nodeVertex, nodeVertex)
+}
+
+// DeleteMicroVM removes a MicroVM from the graph.
+func (g *Graph) DeleteMicroVM(namespace, name string) {
+	start := time.Now()
+	defer func() {
+		graphActionsDuration.WithLabelValues("DeleteMicroVM").Observe(time.Since(start).Seconds())
+	}()
+	g.lock.Lock()
+	defer g.lock.Unlock()
+	g.deleteVertexLocked(microVMVertexType, namespace, name)
 }
 
 // AddPV sets up edges for the following relationships:

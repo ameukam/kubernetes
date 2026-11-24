@@ -69,6 +69,9 @@ func TestNodeAuthorizer(t *testing.T) {
 	}
 	nodes, pods, pvs, attachments, slices, pcrs := generate(opts)
 	populate(g, nodes, pods, pvs, attachments, slices, pcrs)
+	g.AddMicroVM(microVM("ns0", "vm0", "node0"))
+	g.AddMicroVM(microVM("ns0", "vm0-node1", "node1"))
+	g.AddMicroVM(microVM("ns0", "vm-unbound", ""))
 
 	identifier := nodeidentifier.NewDefaultNodeIdentifier()
 	authz := NewAuthorizer(g, identifier, bootstrappolicy.NodeRules())
@@ -114,6 +117,12 @@ func TestNodeAuthorizer(t *testing.T) {
 	csiVolumeHealthDisabled := func(t testing.TB) featuregate.FeatureGate {
 		f := utilfeature.DefaultFeatureGate.DeepCopy()
 		featuregatetesting.SetFeatureGateDuringTest(t, f, features.CSIVolumeHealth, false)
+		return f
+	}
+
+	microVMEnabled := func(t testing.TB) featuregate.FeatureGate {
+		f := utilfeature.DefaultFeatureGate.DeepCopy()
+		featuregatetesting.SetFeatureGateDuringTest(t, f, features.MicroVM, true)
 		return f
 	}
 
@@ -597,6 +606,118 @@ func TestNodeAuthorizer(t *testing.T) {
 		{
 			name:   "disallowed delete another node's ResourceSlice",
 			attrs:  authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "delete", Resource: "resourceslices", APIGroup: "resource.k8s.io", Name: "slice0-node1"},
+			expect: authorizer.DecisionNoOpinion,
+		},
+		{
+			name:     "allowed filtered list MicroVMs",
+			attrs:    authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "list", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", FieldSelectorRequirements: mustParseFields("spec.nodeName==node0")},
+			expect:   authorizer.DecisionAllow,
+			features: microVMEnabled,
+		},
+		{
+			name:     "allowed filtered watch MicroVMs",
+			attrs:    authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "watch", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", FieldSelectorRequirements: mustParseFields("spec.nodeName==node0")},
+			expect:   authorizer.DecisionAllow,
+			features: microVMEnabled,
+		},
+		{
+			name:         "disallowed unfiltered list MicroVMs",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "list", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "can only list/watch microvms with a spec.nodeName field selector for this node",
+		},
+		{
+			name:         "disallowed list of another node's MicroVMs",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "list", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", FieldSelectorRequirements: mustParseFields("spec.nodeName==node1")},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "can only list/watch microvms with a spec.nodeName field selector for this node",
+		},
+		{
+			name:         "disallowed get MicroVM",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "get", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "can only list/watch/delete microvms and update microvms/status",
+		},
+		{
+			name:         "disallowed create MicroVM",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "create", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "can only list/watch/delete microvms and update microvms/status",
+		},
+		{
+			name:         "disallowed update MicroVM spec",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "update", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "can only list/watch/delete microvms and update microvms/status",
+		},
+		{
+			name:     "allowed delete MicroVM",
+			attrs:    authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "delete", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0"},
+			expect:   authorizer.DecisionAllow,
+			features: microVMEnabled,
+		},
+		{
+			name:     "allowed patch MicroVM status",
+			attrs:    authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "patch", Resource: "microvms", Subresource: "status", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0"},
+			expect:   authorizer.DecisionAllow,
+			features: microVMEnabled,
+		},
+		{
+			name:     "allowed update MicroVM status",
+			attrs:    authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "update", Resource: "microvms", Subresource: "status", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0"},
+			expect:   authorizer.DecisionAllow,
+			features: microVMEnabled,
+		},
+		{
+			name:         "disallowed delete another node's MicroVM",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "delete", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0-node1"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "no relationship found between node 'node0' and this object",
+		},
+		{
+			name:         "disallowed delete unbound MicroVM",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "delete", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm-unbound"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "no relationship found between node 'node0' and this object",
+		},
+		{
+			name:         "disallowed deletecollection MicroVMs",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "deletecollection", Resource: "microvms", APIGroup: "compute.k8s.io", Namespace: "ns0"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "can only list/watch/delete microvms and update microvms/status",
+		},
+		{
+			name:         "disallowed patch another node's MicroVM status",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "patch", Resource: "microvms", Subresource: "status", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0-node1"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "no relationship found between node 'node0' and this object",
+		},
+		{
+			name:         "disallowed patch unknown MicroVM status",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "patch", Resource: "microvms", Subresource: "status", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm-unknown"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "no relationship found between node 'node0' and this object",
+		},
+		{
+			name:         "disallowed get MicroVM status",
+			attrs:        authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "get", Resource: "microvms", Subresource: "status", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0"},
+			expect:       authorizer.DecisionNoOpinion,
+			features:     microVMEnabled,
+			expectReason: "can only update or patch microvms/status",
+		},
+		{
+			name:   "disallowed MicroVM status when the MicroVM feature gate is off",
+			attrs:  authorizer.AttributesRecord{User: node0, ResourceRequest: true, Verb: "patch", Resource: "microvms", Subresource: "status", APIGroup: "compute.k8s.io", Namespace: "ns0", Name: "vm0"},
 			expect: authorizer.DecisionNoOpinion,
 		},
 		{

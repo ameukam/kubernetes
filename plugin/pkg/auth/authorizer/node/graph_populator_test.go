@@ -20,12 +20,81 @@ import (
 	"slices"
 	"testing"
 
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	computev1alpha1listers "k8s.io/client-go/listers/compute/v1alpha1"
 	corev1listers "k8s.io/client-go/listers/core/v1"
 	"k8s.io/client-go/tools/cache"
 )
+
+// TestGraphPopulator_MicroVM checks that a MicroVM's edge follows its binding: status
+// writes leave the graph alone, a later binding adds the edge, and deletion removes it.
+func TestGraphPopulator_MicroVM(t *testing.T) {
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc})
+	g := &graphPopulator{
+		graph:         NewGraph(),
+		microVMQueue:  newRateLimitingQueue("test_node_authorizer_microvm_populator"),
+		microVMLister: computev1alpha1listers.NewMicroVMLister(indexer),
+	}
+	defer g.microVMQueue.ShutDown()
+	drain := func() {
+		for g.microVMQueue.Len() > 0 {
+			processNextWorkItem(g.microVMQueue, g.processMicroVMKey)
+		}
+	}
+	expectQueued := func(want int) {
+		t.Helper()
+		if got := g.microVMQueue.Len(); got != want {
+			t.Fatalf("queued %d MicroVMs, want %d", got, want)
+		}
+	}
+	bound := func() bool {
+		ok, _ := (&NodeAuthorizer{graph: g.graph}).hasPathFrom("node1", microVMVertexType, "ns", "vm")
+		return ok
+	}
+	withStatus := func(vm *computev1alpha1.MicroVM, phase computev1alpha1.MicroVMPhase) *computev1alpha1.MicroVM {
+		vm = vm.DeepCopy()
+		vm.Status.Phase = phase
+		return vm
+	}
+
+	unbound := &computev1alpha1.MicroVM{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "vm", UID: "uid-1"}}
+	if err := indexer.Add(unbound); err != nil {
+		t.Fatal(err)
+	}
+	g.addMicroVM(unbound)
+	drain()
+	if bound() {
+		t.Fatal("an unbound MicroVM has an edge to node1")
+	}
+	g.updateMicroVM(unbound, withStatus(unbound, computev1alpha1.MicroVMFailed))
+	expectQueued(0)
+
+	vm := unbound.DeepCopy()
+	vm.Spec.NodeName = "node1"
+	if err := indexer.Update(vm); err != nil {
+		t.Fatal(err)
+	}
+	g.updateMicroVM(unbound, vm)
+	expectQueued(1)
+	drain()
+	if !bound() {
+		t.Fatal("binding the MicroVM to node1 added no edge")
+	}
+	g.updateMicroVM(vm, withStatus(vm, computev1alpha1.MicroVMRunning))
+	expectQueued(0)
+
+	if err := indexer.Delete(vm); err != nil {
+		t.Fatal(err)
+	}
+	g.deleteMicroVM(cache.DeletedFinalStateUnknown{Key: "ns/vm", Obj: vm})
+	drain()
+	if bound() {
+		t.Fatal("a deleted MicroVM still has an edge to node1")
+	}
+}
 
 func TestGraphPopulator_CoalescedDeleteAndRecreate(t *testing.T) {
 	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc})

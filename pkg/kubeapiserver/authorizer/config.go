@@ -38,6 +38,7 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	versionedinformers "k8s.io/client-go/informers"
 	certinformersv1 "k8s.io/client-go/informers/certificates/v1"
+	computeinformersv1alpha1 "k8s.io/client-go/informers/compute/v1alpha1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/kubernetes/pkg/auth/authorizer/abac"
 	"k8s.io/kubernetes/pkg/auth/nodeidentifier"
@@ -64,6 +65,11 @@ type Config struct {
 
 	VersionedInformerFactory versionedinformers.SharedInformerFactory
 	KubeClient               kubernetes.Interface
+
+	// MicroVMsServed reports whether compute.k8s.io microvms are served. The Node
+	// authorizer only watches them then: an informer on a resource that is not
+	// served never syncs, and kube-apiserver would never become ready.
+	MicroVMsServed bool
 
 	// Optional field, custom dial function used to connect to webhook
 	CustomDial utilnet.DialFunc
@@ -123,6 +129,10 @@ func (config Config) New(ctx context.Context, serverID string) (authorizer.Autho
 			if utilfeature.DefaultFeatureGate.Enabled(features.PodCertificateRequest) {
 				podCertificateRequestInformer = config.VersionedInformerFactory.Certificates().V1().PodCertificateRequests()
 			}
+			var microVMInformer computeinformersv1alpha1.MicroVMInformer
+			if utilfeature.DefaultFeatureGate.Enabled(features.MicroVM) && config.MicroVMsServed {
+				microVMInformer = config.VersionedInformerFactory.Compute().V1alpha1().MicroVMs()
+			}
 			node.RegisterMetrics()
 			graph := node.NewGraph()
 			node.AddGraphEventHandlers(
@@ -134,6 +144,7 @@ func (config Config) New(ctx context.Context, serverID string) (authorizer.Autho
 				config.VersionedInformerFactory.Storage().V1().VolumeAttachments(),
 				config.VersionedInformerFactory.Resource().V1().ResourceSlices(),
 				podCertificateRequestInformer,
+				microVMInformer,
 			)
 			r.nodeAuthorizer = node.NewAuthorizer(graph, nodeidentifier.NewDefaultNodeIdentifier(), bootstrappolicy.NodeRules())
 

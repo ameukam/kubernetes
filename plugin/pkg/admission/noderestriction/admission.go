@@ -46,6 +46,7 @@ import (
 	podutil "k8s.io/kubernetes/pkg/api/pod"
 	authenticationapi "k8s.io/kubernetes/pkg/apis/authentication"
 	certapi "k8s.io/kubernetes/pkg/apis/certificates"
+	computeapi "k8s.io/kubernetes/pkg/apis/compute"
 	coordapi "k8s.io/kubernetes/pkg/apis/coordination"
 	api "k8s.io/kubernetes/pkg/apis/core"
 	"k8s.io/kubernetes/pkg/apis/policy"
@@ -180,6 +181,7 @@ var (
 	resourceSliceResource         = resource.Resource("resourceslices")
 	csrResource                   = certapi.Resource("certificatesigningrequests")
 	podCertificateRequestResource = certapi.Resource("podcertificaterequests")
+	microVMResource               = computeapi.Resource("microvms")
 )
 
 // Admit checks the admission policy and triggers corresponding actions
@@ -239,6 +241,9 @@ func (p *Plugin) Admit(ctx context.Context, a admission.Attributes, o admission.
 
 	case resourceSliceResource:
 		return p.admitResourceSlice(nodeName, a)
+
+	case microVMResource:
+		return p.admitMicroVM(nodeName, a)
 
 	case csrResource:
 		if p.allowInsecureKubeletCertificateSigningRequests {
@@ -1036,6 +1041,25 @@ func (p *Plugin) admitCSINodeStatus(nodeName string, a admission.Attributes) err
 	default:
 		return admission.NewForbidden(a, fmt.Errorf("unexpected operation %q", a.GetOperation()))
 	}
+}
+
+// admitMicroVM lets a node update the status of, and delete, only the MicroVMs assigned
+// to it. The node authorizer allows both without seeing the object; this is where the
+// assignment is checked.
+func (p *Plugin) admitMicroVM(nodeName string, a admission.Attributes) error {
+	statusUpdate := a.GetSubresource() == "status" && a.GetOperation() == admission.Update
+	deletion := a.GetSubresource() == "" && a.GetOperation() == admission.Delete
+	if !statusUpdate && !deletion {
+		return admission.NewForbidden(a, errors.New("may only update MicroVM status or delete MicroVMs"))
+	}
+	oldVM, ok := a.GetOldObject().(*computeapi.MicroVM)
+	if !ok {
+		return admission.NewForbidden(a, fmt.Errorf("unexpected type %T", a.GetOldObject()))
+	}
+	if oldVM.Spec.NodeName != nodeName {
+		return admission.NewForbidden(a, fmt.Errorf("node %q can only update or delete MicroVMs assigned to it", nodeName))
+	}
+	return nil
 }
 
 func (p *Plugin) admitResourceSlice(nodeName string, a admission.Attributes) error {
