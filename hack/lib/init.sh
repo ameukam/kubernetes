@@ -81,6 +81,7 @@ batch/v1beta1 \
 certificates.k8s.io/v1 \
 certificates.k8s.io/v1beta1 \
 certificates.k8s.io/v1alpha1 \
+compute.k8s.io/v1alpha1 \
 coordination.k8s.io/v1alpha2 \
 coordination.k8s.io/v1beta1 \
 coordination.k8s.io/v1 \

@@ -44,6 +44,7 @@ import (
 	certificatesv1 "k8s.io/api/certificates/v1"
 	certificatesv1alpha1 "k8s.io/api/certificates/v1alpha1"
 	certificatesv1beta1 "k8s.io/api/certificates/v1beta1"
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	v1alpha2 "k8s.io/api/coordination/v1alpha2"
 	coordinationv1beta1 "k8s.io/api/coordination/v1beta1"
@@ -475,6 +476,14 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		certificatesv1beta1.PodCertificateRequestList{}.OpenAPIModelName():                                              schema_k8sio_api_certificates_v1beta1_PodCertificateRequestList(ref),
 		certificatesv1beta1.PodCertificateRequestSpec{}.OpenAPIModelName():                                              schema_k8sio_api_certificates_v1beta1_PodCertificateRequestSpec(ref),
 		certificatesv1beta1.PodCertificateRequestStatus{}.OpenAPIModelName():                                            schema_k8sio_api_certificates_v1beta1_PodCertificateRequestStatus(ref),
+		computev1alpha1.MicroVM{}.OpenAPIModelName():                                                                    schema_k8sio_api_compute_v1alpha1_MicroVM(ref),
+		computev1alpha1.MicroVMBootSource{}.OpenAPIModelName():                                                          schema_k8sio_api_compute_v1alpha1_MicroVMBootSource(ref),
+		computev1alpha1.MicroVMKernelSource{}.OpenAPIModelName():                                                        schema_k8sio_api_compute_v1alpha1_MicroVMKernelSource(ref),
+		computev1alpha1.MicroVMList{}.OpenAPIModelName():                                                                schema_k8sio_api_compute_v1alpha1_MicroVMList(ref),
+		computev1alpha1.MicroVMResources{}.OpenAPIModelName():                                                           schema_k8sio_api_compute_v1alpha1_MicroVMResources(ref),
+		computev1alpha1.MicroVMSnapshotSource{}.OpenAPIModelName():                                                      schema_k8sio_api_compute_v1alpha1_MicroVMSnapshotSource(ref),
+		computev1alpha1.MicroVMSpec{}.OpenAPIModelName():                                                                schema_k8sio_api_compute_v1alpha1_MicroVMSpec(ref),
+		computev1alpha1.MicroVMStatus{}.OpenAPIModelName():                                                              schema_k8sio_api_compute_v1alpha1_MicroVMStatus(ref),
 		coordinationv1.Lease{}.OpenAPIModelName():                                                                       schema_k8sio_api_coordination_v1_Lease(ref),
 		coordinationv1.LeaseList{}.OpenAPIModelName():                                                                   schema_k8sio_api_coordination_v1_LeaseList(ref),
 		coordinationv1.LeaseSpec{}.OpenAPIModelName():                                                                   schema_k8sio_api_coordination_v1_LeaseSpec(ref),
@@ -19479,6 +19488,325 @@ func schema_k8sio_api_certificates_v1beta1_PodCertificateRequestStatus(ref commo
 		},
 		Dependencies: []string{
 			metav1.Condition{}.OpenAPIModelName(), metav1.Time{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_compute_v1alpha1_MicroVM(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVM is a lightweight virtual machine that runs on a node without being a Pod. The node's microVM manager starts it through a node-local VMM driver; neither the container runtime interface (CRI) nor OCI images are involved.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Standard object's metadata. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata",
+							Default:     map[string]interface{}{},
+							Ref:         ref(metav1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"spec": {
+						SchemaProps: spec.SchemaProps{
+							Description: "spec describes the microVM.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(computev1alpha1.MicroVMSpec{}.OpenAPIModelName()),
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Description: "status is the most recently observed state of the microVM, reported by the node.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(computev1alpha1.MicroVMStatus{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"spec"},
+			},
+		},
+		Dependencies: []string{
+			computev1alpha1.MicroVMSpec{}.OpenAPIModelName(), computev1alpha1.MicroVMStatus{}.OpenAPIModelName(), metav1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_compute_v1alpha1_MicroVMBootSource(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVMBootSource selects how a microVM guest starts. Exactly one member must be set. Artifact names are resolved by the node's VMM driver; they are not OCI image references.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"snapshot": {
+						SchemaProps: spec.SchemaProps{
+							Description: "snapshot restores the guest from a snapshot known to the node's VMM driver.",
+							Ref:         ref(computev1alpha1.MicroVMSnapshotSource{}.OpenAPIModelName()),
+						},
+					},
+					"kernel": {
+						SchemaProps: spec.SchemaProps{
+							Description: "kernel boots the guest from a kernel and a root disk known to the node's VMM driver.",
+							Ref:         ref(computev1alpha1.MicroVMKernelSource{}.OpenAPIModelName()),
+						},
+					},
+				},
+			},
+			VendorExtensible: spec.VendorExtensible{
+				Extensions: spec.Extensions{
+					"x-kubernetes-unions": []interface{}{
+						map[string]interface{}{
+							"fields-to-discriminateBy": map[string]interface{}{
+								"kernel":   "Kernel",
+								"snapshot": "Snapshot",
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			computev1alpha1.MicroVMKernelSource{}.OpenAPIModelName(), computev1alpha1.MicroVMSnapshotSource{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_compute_v1alpha1_MicroVMKernelSource(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVMKernelSource boots a guest from a kernel and a root disk.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kernel": {
+						SchemaProps: spec.SchemaProps{
+							Description: "kernel identifies the guest kernel to the node's VMM driver.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"rootDisk": {
+						SchemaProps: spec.SchemaProps{
+							Description: "rootDisk identifies the root disk image to the node's VMM driver.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"commandLine": {
+						SchemaProps: spec.SchemaProps{
+							Description: "commandLine is appended to the guest kernel command line.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"kernel", "rootDisk"},
+			},
+		},
+	}
+}
+
+func schema_k8sio_api_compute_v1alpha1_MicroVMList(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVMList is a list of MicroVM objects.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Standard list metadata.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(metav1.ListMeta{}.OpenAPIModelName()),
+						},
+					},
+					"items": {
+						SchemaProps: spec.SchemaProps{
+							Description: "items is the list of MicroVMs.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(computev1alpha1.MicroVM{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"items"},
+			},
+		},
+		Dependencies: []string{
+			computev1alpha1.MicroVM{}.OpenAPIModelName(), metav1.ListMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_compute_v1alpha1_MicroVMResources(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVMResources are the resources given to a microVM guest.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"vcpuCount": {
+						SchemaProps: spec.SchemaProps{
+							Description: "vcpuCount is the number of virtual CPUs.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"memory": {
+						SchemaProps: spec.SchemaProps{
+							Description: "memory is the guest memory size. It must be at least 32Mi.",
+							Ref:         ref(resource.Quantity{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"vcpuCount", "memory"},
+			},
+		},
+		Dependencies: []string{
+			resource.Quantity{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_compute_v1alpha1_MicroVMSnapshotSource(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVMSnapshotSource restores a guest from a snapshot.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "name identifies the snapshot to the node's VMM driver.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"name"},
+			},
+		},
+	}
+}
+
+func schema_k8sio_api_compute_v1alpha1_MicroVMSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVMSpec describes a microVM.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"nodeName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "nodeName is the node that runs this microVM. It may be set at creation or later, by a scheduler; once set it cannot be changed or cleared.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"resources": {
+						SchemaProps: spec.SchemaProps{
+							Description: "resources are the virtual CPUs and memory given to the guest. They cannot be changed after creation.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(computev1alpha1.MicroVMResources{}.OpenAPIModelName()),
+						},
+					},
+					"bootSource": {
+						SchemaProps: spec.SchemaProps{
+							Description: "bootSource selects how the guest starts. It cannot be changed after creation.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(computev1alpha1.MicroVMBootSource{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"resources", "bootSource"},
+			},
+		},
+		Dependencies: []string{
+			computev1alpha1.MicroVMBootSource{}.OpenAPIModelName(), computev1alpha1.MicroVMResources{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_compute_v1alpha1_MicroVMStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVMStatus is the observed state of a microVM.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"phase": {
+						SchemaProps: spec.SchemaProps{
+							Description: "phase is a coarse summary of the microVM's state. Conditions carry the details.\n\nPossible enum values:\n - `\"Failed\"` means the guest could not be started or stopped unexpectedly.\n - `\"Pending\"` means the microVM was accepted but is not running yet.\n - `\"Running\"` means the guest is running.",
+							Type:        []string{"string"},
+							Format:      "",
+							Enum:        []interface{}{"Failed", "Pending", "Running"},
+						},
+					},
+					"conditions": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-map-keys": []interface{}{
+									"type",
+								},
+								"x-kubernetes-list-type":       "map",
+								"x-kubernetes-patch-merge-key": "type",
+								"x-kubernetes-patch-strategy":  "merge",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "conditions describe the current state of the microVM.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(metav1.Condition{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"observedGeneration": {
+						SchemaProps: spec.SchemaProps{
+							Description: "observedGeneration is the spec generation the node last acted on.",
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			metav1.Condition{}.OpenAPIModelName()},
 	}
 }
 

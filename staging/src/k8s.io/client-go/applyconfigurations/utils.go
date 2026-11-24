@@ -33,6 +33,7 @@ import (
 	certificatesv1 "k8s.io/api/certificates/v1"
 	certificatesv1alpha1 "k8s.io/api/certificates/v1alpha1"
 	certificatesv1beta1 "k8s.io/api/certificates/v1beta1"
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	v1alpha2 "k8s.io/api/coordination/v1alpha2"
 	coordinationv1beta1 "k8s.io/api/coordination/v1beta1"
@@ -88,6 +89,7 @@ import (
 	applyconfigurationscertificatesv1 "k8s.io/client-go/applyconfigurations/certificates/v1"
 	applyconfigurationscertificatesv1alpha1 "k8s.io/client-go/applyconfigurations/certificates/v1alpha1"
 	applyconfigurationscertificatesv1beta1 "k8s.io/client-go/applyconfigurations/certificates/v1beta1"
+	applyconfigurationscomputev1alpha1 "k8s.io/client-go/applyconfigurations/compute/v1alpha1"
 	applyconfigurationscoordinationv1 "k8s.io/client-go/applyconfigurations/coordination/v1"
 	coordinationv1alpha2 "k8s.io/client-go/applyconfigurations/coordination/v1alpha2"
 	applyconfigurationscoordinationv1beta1 "k8s.io/client-go/applyconfigurations/coordination/v1beta1"
@@ -598,6 +600,22 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &applyconfigurationscertificatesv1beta1.PodCertificateRequestSpecApplyConfiguration{}
 	case certificatesv1beta1.SchemeGroupVersion.WithKind("PodCertificateRequestStatus"):
 		return &applyconfigurationscertificatesv1beta1.PodCertificateRequestStatusApplyConfiguration{}
+
+		// Group=compute.k8s.io, Version=v1alpha1
+	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVM"):
+		return &applyconfigurationscomputev1alpha1.MicroVMApplyConfiguration{}
+	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMBootSource"):
+		return &applyconfigurationscomputev1alpha1.MicroVMBootSourceApplyConfiguration{}
+	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMKernelSource"):
+		return &applyconfigurationscomputev1alpha1.MicroVMKernelSourceApplyConfiguration{}
+	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMResources"):
+		return &applyconfigurationscomputev1alpha1.MicroVMResourcesApplyConfiguration{}
+	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMSnapshotSource"):
+		return &applyconfigurationscomputev1alpha1.MicroVMSnapshotSourceApplyConfiguration{}
+	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMSpec"):
+		return &applyconfigurationscomputev1alpha1.MicroVMSpecApplyConfiguration{}
+	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMStatus"):
+		return &applyconfigurationscomputev1alpha1.MicroVMStatusApplyConfiguration{}
 
 		// Group=coordination.k8s.io, Version=v1
 	case coordinationv1.SchemeGroupVersion.WithKind("Lease"):
