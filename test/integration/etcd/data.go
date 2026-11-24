@@ -322,6 +322,16 @@ func GetEtcdStorageDataForNamespaceServedAt(namespace string, v string, isEmulat
 		},
 		// --
 
+		// k8s.io/kubernetes/pkg/apis/compute/v1alpha1
+		gvr("compute.k8s.io", "v1alpha1", "microvms"): {
+			Stub:              `{"metadata": {"name": "vm1"}, "spec": {"resources": {"vcpuCount": 1, "memory": "256Mi"}, "bootSource": {"snapshot": {"name": "golden"}}}}`,
+			ExpectedEtcdPath:  "/registry/microvms/" + namespace + "/vm1",
+			ExpectedGVK:       gvkP("compute.k8s.io", "v1alpha1", "MicroVM"),
+			IntroducedVersion: "1.38",
+			RemovedVersion:    "1.44",
+		},
+		// --
+
 		// k8s.io/kubernetes/pkg/apis/lifecycle/v1alpha1
 		gvr("lifecycle.k8s.io", "v1alpha1", "evictionrequests"): {
 			Stub:              `{"metadata": {"name": "pod-eviction-request"}, "spec": {"target": {"pod": {"name": "my-workload", "uid": "3d7fdff1-3fe5-48b9-b106-1ee24b0277f6"}}, "requester": "drain.foo.com/bar", "intent": "Eviction"}}`,

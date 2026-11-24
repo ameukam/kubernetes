@@ -1,0 +1,15 @@
+{
+  "apiVersion": "v1",
+  "kind": "APIGroup",
+  "name": "compute.k8s.io",
+  "preferredVersion": {
+    "groupVersion": "compute.k8s.io/v1alpha1",
+    "version": "v1alpha1"
+  },
+  "versions": [
+    {
+      "groupVersion": "compute.k8s.io/v1alpha1",
+      "version": "v1alpha1"
+    }
+  ]
+}
