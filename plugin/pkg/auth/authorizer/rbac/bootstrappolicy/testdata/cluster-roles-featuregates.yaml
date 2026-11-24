@@ -291,6 +291,16 @@ items:
     - deletecollection
     - patch
     - update
+  - apiGroups:
+    - compute.k8s.io
+    resources:
+    - microvms
+    verbs:
+    - create
+    - delete
+    - deletecollection
+    - patch
+    - update
 - apiVersion: rbac.authorization.k8s.io/v1
   kind: ClusterRole
   metadata:
@@ -469,6 +479,15 @@ items:
     resources:
     - evictionrequests
     - evictions
+    verbs:
+    - get
+    - list
+    - watch
+  - apiGroups:
+    - compute.k8s.io
+    resources:
+    - microvms
+    - microvms/status
     verbs:
     - get
     - list

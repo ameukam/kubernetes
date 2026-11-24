@@ -33,6 +33,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	certificatesv1 "k8s.io/api/certificates/v1"
 	certificatesv1beta1 "k8s.io/api/certificates/v1beta1"
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	coordinationv1alpha2 "k8s.io/api/coordination/v1alpha2"
 	apiv1 "k8s.io/api/core/v1"
@@ -64,6 +65,7 @@ import (
 	"k8s.io/kubernetes/pkg/apis/autoscaling"
 	"k8s.io/kubernetes/pkg/apis/batch"
 	"k8s.io/kubernetes/pkg/apis/certificates"
+	"k8s.io/kubernetes/pkg/apis/compute"
 	"k8s.io/kubernetes/pkg/apis/coordination"
 	api "k8s.io/kubernetes/pkg/apis/core"
 	"k8s.io/kubernetes/pkg/apis/core/helper"
@@ -576,6 +578,15 @@ var (
 		{Name: "Workload", Type: "string", Description: "Name of the referenced Workload object"},
 		{Name: "Age", Type: "string", Description: metav1.ObjectMeta{}.SwaggerDoc()["creationTimestamp"]},
 	}
+	microVMColumnDefinitions = []metav1.TableColumnDefinition{
+		{Name: "Name", Type: "string", Format: "name", Description: metav1.ObjectMeta{}.SwaggerDoc()["name"]},
+		{Name: "Node", Type: "string", Description: computev1alpha1.MicroVMSpec{}.SwaggerDoc()["nodeName"]},
+		{Name: "Phase", Type: "string", Description: computev1alpha1.MicroVMStatus{}.SwaggerDoc()["phase"]},
+		{Name: "vCPUs", Type: "integer", Description: computev1alpha1.MicroVMResources{}.SwaggerDoc()["vcpuCount"]},
+		{Name: "Memory", Type: "string", Description: computev1alpha1.MicroVMResources{}.SwaggerDoc()["memory"]},
+		{Name: "Age", Type: "string", Description: metav1.ObjectMeta{}.SwaggerDoc()["creationTimestamp"]},
+		{Name: "Boot Source", Type: "string", Priority: 1, Description: computev1alpha1.MicroVMSpec{}.SwaggerDoc()["bootSource"]},
+	}
 	evictionRequestColumnDefinitions = []metav1.TableColumnDefinition{
 		{Name: "Name", Type: "string", Format: "name", Description: metav1.ObjectMeta{}.SwaggerDoc()["name"]},
 		{Name: "Target", Type: "string", Description: lifecyclev1alpha1.EvictionRequestSpec{}.SwaggerDoc()["target"]},
@@ -799,6 +810,8 @@ func AddHandlers(h printers.PrintHandler) {
 	_ = h.TableHandler(compositePodGroupColumnDefinitions, printCompositePodGroup)
 	_ = h.TableHandler(compositePodGroupColumnDefinitions, printCompositePodGroupList)
 
+	_ = h.TableHandler(microVMColumnDefinitions, printMicroVM)
+	_ = h.TableHandler(microVMColumnDefinitions, printMicroVMList)
 	_ = h.TableHandler(evictionRequestColumnDefinitions, printEvictionRequest)
 	_ = h.TableHandler(evictionRequestColumnDefinitions, printEvictionRequestList)
 
@@ -3593,6 +3606,45 @@ func printCompositePodGroupList(list *scheduling.CompositePodGroupList, options 
 	rows := make([]metav1.TableRow, 0, len(list.Items))
 	for i := range list.Items {
 		r, err := printCompositePodGroup(&list.Items[i], options)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, r...)
+	}
+	return rows, nil
+}
+
+func printMicroVM(obj *compute.MicroVM, options printers.GenerateOptions) ([]metav1.TableRow, error) {
+	row := metav1.TableRow{
+		Object: runtime.RawExtension{Object: obj},
+	}
+	node := obj.Spec.NodeName
+	if node == "" {
+		node = "<none>"
+	}
+	phase := string(obj.Status.Phase)
+	if phase == "" {
+		phase = "<unknown>"
+	}
+	row.Cells = append(row.Cells, obj.Name, node, phase, int64(obj.Spec.Resources.VCPUCount),
+		obj.Spec.Resources.Memory.String(), translateTimestampSince(obj.CreationTimestamp))
+	if options.Wide {
+		boot := "<unset>"
+		switch {
+		case obj.Spec.BootSource.Snapshot != nil:
+			boot = "snapshot/" + obj.Spec.BootSource.Snapshot.Name
+		case obj.Spec.BootSource.Kernel != nil:
+			boot = "kernel/" + obj.Spec.BootSource.Kernel.Kernel
+		}
+		row.Cells = append(row.Cells, boot)
+	}
+	return []metav1.TableRow{row}, nil
+}
+
+func printMicroVMList(list *compute.MicroVMList, options printers.GenerateOptions) ([]metav1.TableRow, error) {
+	rows := make([]metav1.TableRow, 0, len(list.Items))
+	for i := range list.Items {
+		r, err := printMicroVM(&list.Items[i], options)
 		if err != nil {
 			return nil, err
 		}
