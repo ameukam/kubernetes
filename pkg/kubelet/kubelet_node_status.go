@@ -762,6 +762,9 @@ func (kl *Kubelet) defaultNodeStatusFuncs() []func(context.Context, *v1.Node) er
 		// from the Node setters.
 		kl.recordNodeSchedulableEvent,
 	)
+	if kl.microVMManager != nil {
+		setters = append(setters, kl.microVMManager.NodeCondition(kl.clock.Now))
+	}
 	return setters
 }
 

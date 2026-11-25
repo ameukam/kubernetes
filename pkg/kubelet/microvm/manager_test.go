@@ -68,7 +68,8 @@ type harness struct {
 	mgr    *Manager
 }
 
-// start runs a manager against a fake API server and a fake driver.
+// start runs a manager against a fake API server and a fake driver. A nil driver
+// leaves the manager waiting for one to register.
 func start(t *testing.T, d *microvmtesting.Driver, cfg Config, objs ...*computev1alpha1.MicroVM) *harness {
 	t.Helper()
 	// Buffered, so that tests can check what was logged.
@@ -91,7 +92,10 @@ func start(t *testing.T, d *microvmtesting.Driver, cfg Config, objs ...*computev
 			t.Fatal(err)
 		}
 	}
-	cfg.NodeName, cfg.Client, cfg.Driver = testNode, client, d.Serve(t)
+	cfg.NodeName, cfg.Client = testNode, client
+	if d != nil {
+		cfg.Driver = d.Serve(t)
+	}
 	m := NewManager(cfg)
 	done := make(chan struct{})
 	go func() { m.Run(ctx); close(done) }()

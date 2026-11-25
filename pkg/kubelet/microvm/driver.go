@@ -29,20 +29,45 @@ import (
 	drvapi "k8s.io/kubelet/pkg/apis/microvm/v1alpha1"
 )
 
-// runDriver keeps a list+watch of the driver's VMs, reconnecting with backoff.
+// runDriver keeps a list+watch of the current driver's VMs, reconnecting with
+// backoff, and switches over when the driver changes.
 func (m *Manager) runDriver(ctx context.Context) {
 	logger := klog.FromContext(ctx)
 	backoff := 100 * time.Millisecond
 	for ctx.Err() == nil {
-		err := m.listAndWatch(ctx)
-		m.setHealthy(false)
+		drv, changed := m.currentDriver()
+		if drv == nil {
+			select {
+			case <-ctx.Done():
+			case <-changed:
+			}
+			continue
+		}
+		wctx, cancel := context.WithCancel(ctx)
+		go func() {
+			select {
+			case <-changed:
+			case <-wctx.Done():
+			}
+			cancel()
+		}()
+		err := m.listAndWatch(wctx, drv)
+		cancel()
 		if ctx.Err() != nil {
 			return
 		}
+		select {
+		case <-changed:
+			backoff = 100 * time.Millisecond
+			continue
+		default:
+		}
+		m.setHealthy(drv, false)
 		logger.Error(err, "MicroVM driver watch ended, relisting", "backoff", backoff)
 		select {
 		case <-ctx.Done():
 			return
+		case <-changed:
 		case <-time.After(backoff):
 		}
 		backoff = min(2*backoff, maxDriverBackoff)
@@ -52,16 +77,18 @@ func (m *Manager) runDriver(ctx context.Context) {
 // listAndWatch lists the driver's VMs, then follows its event stream from that
 // revision. It returns when the stream fails, the driver changes instance, or the
 // driver stays silent for two heartbeat intervals.
-func (m *Manager) listAndWatch(ctx context.Context) error {
+func (m *Manager) listAndWatch(ctx context.Context, drv drvapi.MicroVMDriverClient) error {
 	cctx, cancel := context.WithTimeout(ctx, driverCallTimeout)
-	info, err := m.cfg.Driver.GetInfo(cctx, &drvapi.GetInfoRequest{})
+	info, err := drv.GetInfo(cctx, &drvapi.GetInfoRequest{})
 	cancel()
 	if err != nil {
 		return fmt.Errorf("GetInfo: %w", err)
 	}
 	heartbeat := time.Duration(info.GetHeartbeatIntervalSeconds()) * time.Second
 	m.mu.Lock()
-	m.maxVMs = info.GetMaxVms()
+	if m.driver == drv {
+		m.maxVMs = info.GetMaxVms()
+	}
 	m.mu.Unlock()
 	if heartbeat <= 0 {
 		heartbeat = defaultHeartbeat
@@ -71,7 +98,7 @@ func (m *Manager) listAndWatch(ctx context.Context) error {
 	m.startedWhileListing = map[types.UID]*drvapi.VMStatus{}
 	m.mu.Unlock()
 	cctx, cancel = context.WithTimeout(ctx, driverCallTimeout)
-	list, err := m.cfg.Driver.ListVMs(cctx, &drvapi.ListVMsRequest{})
+	list, err := drv.ListVMs(cctx, &drvapi.ListVMsRequest{})
 	cancel()
 	if err != nil {
 		m.mu.Lock()
@@ -79,11 +106,11 @@ func (m *Manager) listAndWatch(ctx context.Context) error {
 		m.mu.Unlock()
 		return fmt.Errorf("ListVMs: %w", err)
 	}
-	m.replaceActual(list.GetVms())
+	m.replaceActual(drv, list.GetVms())
 
 	wctx, stop := context.WithCancel(ctx)
 	defer stop()
-	stream, err := m.cfg.Driver.WatchVMs(wctx, &drvapi.WatchVMsRequest{
+	stream, err := drv.WatchVMs(wctx, &drvapi.WatchVMsRequest{
 		FromRevision: list.GetRevision(),
 		InstanceId:   list.GetInstanceId(),
 	})
@@ -130,23 +157,28 @@ func (m *Manager) listAndWatch(ctx context.Context) error {
 				}
 			}
 			timer.Reset(silence)
-			m.setHealthy(true)
 			if r.ev.GetHeartbeat() {
+				m.setHealthy(drv, true)
 				continue
 			}
-			m.applyEvent(r.ev)
+			m.applyEvent(drv, r.ev)
 		}
 	}
 }
 
 // replaceActual installs a full driver list and requeues every MicroVM whose
-// driver state may have changed, including ones that disappeared.
-func (m *Manager) replaceActual(vms []*drvapi.VMStatus) {
+// driver state may have changed, including ones that disappeared. A list from a
+// driver that has since been replaced is dropped.
+func (m *Manager) replaceActual(drv drvapi.MicroVMDriverClient, vms []*drvapi.VMStatus) {
 	next := make(map[types.UID]*drvapi.VMStatus, len(vms))
 	for _, st := range vms {
 		next[types.UID(st.GetVm().GetUid())] = st
 	}
 	m.mu.Lock()
+	if m.driver != drv {
+		m.mu.Unlock()
+		return
+	}
 	// The watch from the list's revision settles the guests started meanwhile.
 	for uid, st := range m.startedWhileListing {
 		if _, ok := next[uid]; !ok {
@@ -172,12 +204,19 @@ func (m *Manager) replaceActual(vms []*drvapi.VMStatus) {
 	}
 }
 
-func (m *Manager) applyEvent(ev *drvapi.VMEvent) {
+// applyEvent records one driver event. Hearing from the driver also makes it healthy.
+func (m *Manager) applyEvent(drv drvapi.MicroVMDriverClient, ev *drvapi.VMEvent) {
 	uid := types.UID(ev.GetStatus().GetVm().GetUid())
-	if uid == "" {
+	m.mu.Lock()
+	if m.driver != drv {
+		m.mu.Unlock()
 		return
 	}
-	m.mu.Lock()
+	m.healthy = true
+	if uid == "" {
+		m.mu.Unlock()
+		return
+	}
 	if ev.GetRemoved() {
 		delete(m.actual, uid)
 	} else {
@@ -187,8 +226,11 @@ func (m *Manager) applyEvent(ev *drvapi.VMEvent) {
 	m.queue.Add(uid)
 }
 
-func (m *Manager) setHealthy(h bool) {
+// setHealthy records drv's health, unless drv has been replaced.
+func (m *Manager) setHealthy(drv drvapi.MicroVMDriverClient, h bool) {
 	m.mu.Lock()
-	m.healthy = h
+	if m.driver == drv {
+		m.healthy = h
+	}
 	m.mu.Unlock()
 }

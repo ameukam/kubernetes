@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"sync"
@@ -98,7 +99,8 @@ type Config struct {
 	// Client talks to the API server. It should not share its rate limiter with
 	// the rest of the kubelet: a burst of MicroVMs needs one status write each.
 	Client kubernetes.Interface
-	// Driver is the node's MicroVM driver.
+	// Driver is the node's MicroVM driver. Leave it nil when the driver registers
+	// through the kubelet plugin manager (see RegistrationHandler).
 	Driver drvapi.MicroVMDriverClient
 	// Workers is how many MicroVMs are reconciled in parallel. Default 32.
 	Workers int
@@ -133,6 +135,12 @@ type Manager struct {
 	healthy             bool
 	// maxVMs is the most VMs the driver announced it can hold; 0 means no limit.
 	maxVMs int64
+
+	driver     drvapi.MicroVMDriverClient
+	driverName string
+	driverConn io.Closer
+	// driverChanged is closed and replaced whenever the driver changes.
+	driverChanged chan struct{}
 }
 
 // NewManager returns a Manager. Call Run to start it.
@@ -152,13 +160,37 @@ func NewManager(cfg Config) *Manager {
 			workqueue.NewTypedItemExponentialFailureRateLimiter[types.UID](minRetryDelay, maxRetryDelay),
 			workqueue.TypedRateLimitingQueueConfig[types.UID]{Name: "microvm"},
 		),
-		desired:   map[types.UID]*computev1alpha1.MicroVM{},
-		actual:    map[types.UID]*drvapi.VMStatus{},
-		written:   map[types.UID]writtenStatus{},
-		confirmed: map[types.UID]struct{}{},
-		stopping:  map[types.UID]struct{}{},
-		stopped:   map[types.UID]struct{}{},
+		desired:       map[types.UID]*computev1alpha1.MicroVM{},
+		actual:        map[types.UID]*drvapi.VMStatus{},
+		written:       map[types.UID]writtenStatus{},
+		confirmed:     map[types.UID]struct{}{},
+		stopping:      map[types.UID]struct{}{},
+		stopped:       map[types.UID]struct{}{},
+		driver:        cfg.Driver,
+		driverChanged: make(chan struct{}),
 	}
+}
+
+// setDriver installs the node's driver, or removes it when drv is nil. Decisions
+// that need the driver's view wait until the new driver has been listed.
+func (m *Manager) setDriver(name string, drv drvapi.MicroVMDriverClient, conn io.Closer) {
+	m.mu.Lock()
+	old := m.driverConn
+	m.driverName, m.driver, m.driverConn = name, drv, conn
+	m.driverSynced, m.healthy, m.maxVMs = false, false, 0
+	close(m.driverChanged)
+	m.driverChanged = make(chan struct{})
+	m.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+}
+
+// currentDriver returns the driver, which may be nil, and a channel closed when it changes.
+func (m *Manager) currentDriver() (drvapi.MicroVMDriverClient, <-chan struct{}) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.driver, m.driverChanged
 }
 
 // Healthy reports whether the driver is connected and its watch is alive.
@@ -385,7 +417,11 @@ func (m *Manager) start(ctx context.Context, vm *computev1alpha1.MicroVM) error 
 	}
 	cctx, cancel := context.WithTimeout(ctx, driverCallTimeout)
 	defer cancel()
-	resp, err := m.cfg.Driver.RunVM(cctx, req)
+	drv, _ := m.currentDriver()
+	if drv == nil {
+		return errNotSynced
+	}
+	resp, err := drv.RunVM(cctx, req)
 	if err != nil {
 		switch status.Code(err) {
 		case codes.InvalidArgument, codes.AlreadyExists, codes.FailedPrecondition, codes.ResourceExhausted:
@@ -396,6 +432,11 @@ func (m *Manager) start(ctx context.Context, vm *computev1alpha1.MicroVM) error 
 	}
 	if resp.GetStatus() != nil {
 		m.mu.Lock()
+		if m.driver != drv {
+			// The driver changed meanwhile; the new one's list decides.
+			m.mu.Unlock()
+			return errNotSynced
+		}
 		if _, seen := m.actual[vm.UID]; !seen {
 			m.actual[vm.UID] = resp.GetStatus()
 		}
@@ -422,14 +463,18 @@ func (m *Manager) admit() (string, bool) {
 }
 
 func (m *Manager) stopAndRemove(ctx context.Context, uid types.UID, timeout time.Duration) error {
+	drv, _ := m.currentDriver()
+	if drv == nil {
+		return errNotSynced
+	}
 	sctx, cancel := context.WithTimeout(ctx, timeout+driverCallTimeout)
 	defer cancel()
-	if _, err := m.cfg.Driver.StopVM(sctx, &drvapi.StopVMRequest{Uid: string(uid), TimeoutSeconds: int64(timeout.Seconds())}); err != nil {
+	if _, err := drv.StopVM(sctx, &drvapi.StopVMRequest{Uid: string(uid), TimeoutSeconds: int64(timeout.Seconds())}); err != nil {
 		return fmt.Errorf("StopVM %s: %w", uid, err)
 	}
 	rctx, cancel2 := context.WithTimeout(ctx, driverCallTimeout)
 	defer cancel2()
-	if _, err := m.cfg.Driver.RemoveVM(rctx, &drvapi.RemoveVMRequest{Uid: string(uid)}); err != nil {
+	if _, err := drv.RemoveVM(rctx, &drvapi.RemoveVMRequest{Uid: string(uid)}); err != nil {
 		return fmt.Errorf("RemoveVM %s: %w", uid, err)
 	}
 	m.mu.Lock()

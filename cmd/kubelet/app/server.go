@@ -787,6 +787,18 @@ func run(ctx context.Context, s *options.KubeletServer, kubeDeps *kubelet.Depend
 		if err != nil {
 			return fmt.Errorf("failed to initialize kubelet heartbeat client: %w", err)
 		}
+
+		if utilfeature.DefaultFeatureGate.Enabled(features.MicroVM) {
+			// MicroVM status writes come in bursts, one per MicroVM started or deleted.
+			// Like heartbeats they are not throttled here: API Priority and Fairness
+			// shares the API server between nodes, and Pod writes keep their own limit.
+			microVMClientConfig := *clientConfig
+			microVMClientConfig.QPS = -1
+			kubeDeps.MicroVMClient, err = clientset.NewForConfig(&microVMClientConfig)
+			if err != nil {
+				return fmt.Errorf("failed to initialize kubelet MicroVM client: %w", err)
+			}
+		}
 	}
 
 	if kubeDeps.Auth == nil {
