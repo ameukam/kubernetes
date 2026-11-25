@@ -84,6 +84,15 @@ const (
 	MicroVMFailed MicroVMPhase = "Failed"
 )
 
+// MicroVMConditionReady is the condition type the node sets to True when the guest is
+// ready to receive traffic.
+const MicroVMConditionReady = "Ready"
+
+// MicroVMAddress is an IP address of a microVM guest.
+type MicroVMAddress struct {
+	IP string
+}
+
 // MicroVMStatus is the observed state of a microVM.
 type MicroVMStatus struct {
 	// +optional
@@ -92,6 +101,8 @@ type MicroVMStatus struct {
 	Conditions []metav1.Condition
 	// +optional
 	ObservedGeneration *int64
+	// +optional
+	Addresses []MicroVMAddress
 }
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object

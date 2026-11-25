@@ -604,6 +604,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		// Group=compute.k8s.io, Version=v1alpha1
 	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVM"):
 		return &applyconfigurationscomputev1alpha1.MicroVMApplyConfiguration{}
+	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMAddress"):
+		return &applyconfigurationscomputev1alpha1.MicroVMAddressApplyConfiguration{}
 	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMBootSource"):
 		return &applyconfigurationscomputev1alpha1.MicroVMBootSourceApplyConfiguration{}
 	case computev1alpha1.SchemeGroupVersion.WithKind("MicroVMKernelSource"):

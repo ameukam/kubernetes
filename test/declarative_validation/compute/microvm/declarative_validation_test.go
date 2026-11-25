@@ -240,6 +240,46 @@ func testDeclarativeValidateStatusUpdate(t *testing.T, apiVersion string) {
 				field.TooMany(field.NewPath("status", "conditions"), 33, 32).WithOrigin("maxItems"),
 			},
 		},
+		"dual-stack addresses": {
+			input: compute.MicroVMStatus{Addresses: []compute.MicroVMAddress{{IP: "10.244.0.7"}, {IP: "fd00::7"}}},
+		},
+		"too many addresses": {
+			input: compute.MicroVMStatus{Addresses: []compute.MicroVMAddress{{IP: "10.244.0.7"}, {IP: "fd00::7"}, {IP: "10.244.0.8"}}},
+			errors: field.ErrorList{
+				field.TooMany(field.NewPath("status", "addresses"), 3, 2).WithOrigin("maxItems"),
+				field.Invalid(field.NewPath("status", "addresses").Index(2).Child("ip"), "", "").MarkFromImperative(),
+			},
+		},
+		"address missing ip": {
+			input: compute.MicroVMStatus{Addresses: []compute.MicroVMAddress{{}}},
+			errors: field.ErrorList{
+				field.Required(field.NewPath("status", "addresses").Index(0).Child("ip"), ""),
+			},
+		},
+		"address not an ip": {
+			input: compute.MicroVMStatus{Addresses: []compute.MicroVMAddress{{IP: "vm1.local"}}},
+			errors: field.ErrorList{
+				field.Invalid(field.NewPath("status", "addresses").Index(0).Child("ip"), "", "").WithOrigin("format=ip-strict").MarkFromImperative(),
+			},
+		},
+		"two addresses of one family": {
+			input: compute.MicroVMStatus{Addresses: []compute.MicroVMAddress{{IP: "10.244.0.7"}, {IP: "10.244.0.8"}}},
+			errors: field.ErrorList{
+				field.Invalid(field.NewPath("status", "addresses").Index(1).Child("ip"), "", "").MarkFromImperative(),
+			},
+		},
+		"link-local address": {
+			input: compute.MicroVMStatus{Addresses: []compute.MicroVMAddress{{IP: "169.254.10.2"}}},
+			errors: field.ErrorList{
+				field.Invalid(field.NewPath("status", "addresses").Index(0).Child("ip"), "", "").WithOrigin("format=endpoint-ip").MarkFromImperative(),
+			},
+		},
+		"loopback address": {
+			input: compute.MicroVMStatus{Addresses: []compute.MicroVMAddress{{IP: "::1"}}},
+			errors: field.ErrorList{
+				field.Invalid(field.NewPath("status", "addresses").Index(0).Child("ip"), "", "").WithOrigin("format=endpoint-ip").MarkFromImperative(),
+			},
+		},
 		"observed generation zero": {
 			input: compute.MicroVMStatus{ObservedGeneration: new(int64(0))},
 			errors: field.ErrorList{

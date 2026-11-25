@@ -6045,6 +6045,19 @@
         }
       ]
     },
+    "io.k8s.api.compute.v1alpha1.MicroVMAddress": {
+      "description": "MicroVMAddress is an IP address of a microVM guest.",
+      "properties": {
+        "ip": {
+          "description": "ip is an IPv4 or IPv6 address on the pod network.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ip"
+      ],
+      "type": "object"
+    },
     "io.k8s.api.compute.v1alpha1.MicroVMBootSource": {
       "description": "MicroVMBootSource selects how a microVM guest starts. Exactly one member must be set. Artifact names are resolved by the node's VMM driver; they are not OCI image references.",
       "properties": {
@@ -6181,6 +6194,14 @@
     "io.k8s.api.compute.v1alpha1.MicroVMStatus": {
       "description": "MicroVMStatus is the observed state of a microVM.",
       "properties": {
+        "addresses": {
+          "description": "addresses are the guest's IP addresses on the pod network, at most one per IP family.",
+          "items": {
+            "$ref": "#/definitions/io.k8s.api.compute.v1alpha1.MicroVMAddress"
+          },
+          "type": "array",
+          "x-kubernetes-list-type": "atomic"
+        },
         "conditions": {
           "description": "conditions describe the current state of the microVM.",
           "items": {
@@ -66823,13 +66844,13 @@
           "200": {
             "description": "OK",
             "schema": {
-              "$ref": "#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status"
+              "$ref": "#/definitions/io.k8s.api.compute.v1alpha1.MicroVM"
             }
           },
           "202": {
             "description": "Accepted",
             "schema": {
-              "$ref": "#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.Status"
+              "$ref": "#/definitions/io.k8s.api.compute.v1alpha1.MicroVM"
             }
           },
           "401": {

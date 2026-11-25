@@ -97,6 +97,12 @@ func init() {
 				{ErrorType: "FieldValueInvalid", Origin: "minimum"},
 				{ErrorType: "FieldValueRequired"},
 			},
+			"status.addresses": {
+				{ErrorType: "FieldValueTooMany", Origin: "maxItems"},
+			},
+			"status.addresses[*].ip": {
+				{ErrorType: "FieldValueRequired"},
+			},
 			"status.conditions": {
 				{ErrorType: "FieldValueTooMany", Origin: "maxItems"},
 			},

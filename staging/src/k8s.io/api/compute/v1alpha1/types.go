@@ -145,6 +145,18 @@ const (
 	MicroVMFailed MicroVMPhase = "Failed"
 )
 
+// MicroVMConditionReady is the condition type the node sets to True when the guest is
+// ready to receive traffic. Endpoint controllers route only to Ready MicroVMs.
+const MicroVMConditionReady = "Ready"
+
+// MicroVMAddress is an IP address of a microVM guest.
+type MicroVMAddress struct {
+	// ip is an IPv4 or IPv6 address on the pod network.
+	// +required
+	// +k8s:required
+	IP string `json:"ip" protobuf:"bytes,1,opt,name=ip"`
+}
+
 // MicroVMStatus is the observed state of a microVM.
 type MicroVMStatus struct {
 	// phase is a coarse summary of the microVM's state. Conditions carry the details.
@@ -169,6 +181,13 @@ type MicroVMStatus struct {
 	// +k8s:optional
 	// +k8s:minimum=1
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty" protobuf:"varint,3,opt,name=observedGeneration"`
+
+	// addresses are the guest's IP addresses on the pod network, at most one per IP family.
+	// +optional
+	// +listType=atomic
+	// +k8s:optional
+	// +k8s:maxItems=2
+	Addresses []MicroVMAddress `json:"addresses,omitempty" protobuf:"bytes,4,rep,name=addresses"`
 }
 
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object

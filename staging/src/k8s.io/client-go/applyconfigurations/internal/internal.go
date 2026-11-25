@@ -4353,6 +4353,13 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         namedType: io.k8s.api.compute.v1alpha1.MicroVMStatus
       default: {}
+- name: io.k8s.api.compute.v1alpha1.MicroVMAddress
+  map:
+    fields:
+    - name: ip
+      type:
+        scalar: string
+      default: ""
 - name: io.k8s.api.compute.v1alpha1.MicroVMBootSource
   map:
     fields:
@@ -4416,6 +4423,12 @@ var schemaYAML = typed.YAMLObject(`types:
 - name: io.k8s.api.compute.v1alpha1.MicroVMStatus
   map:
     fields:
+    - name: addresses
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.api.compute.v1alpha1.MicroVMAddress
+          elementRelationship: atomic
     - name: conditions
       type:
         list:

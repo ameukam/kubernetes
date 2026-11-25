@@ -45,6 +45,8 @@ spec:
     memory: "0"
     vcpuCount: 1
 status:
+  addresses:
+  - ip: ipValue
   conditions:
   - lastTransitionTime: "2004-01-01T01:01:01Z"
     message: messageValue

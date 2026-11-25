@@ -48,6 +48,14 @@ message MicroVM {
   optional MicroVMStatus status = 3;
 }
 
+// MicroVMAddress is an IP address of a microVM guest.
+message MicroVMAddress {
+  // ip is an IPv4 or IPv6 address on the pod network.
+  // +required
+  // +k8s:required
+  optional string ip = 1;
+}
+
 // MicroVMBootSource selects how a microVM guest starts. Exactly one member must be set.
 // Artifact names are resolved by the node's VMM driver; they are not OCI image references.
 // +union
@@ -166,5 +174,12 @@ message MicroVMStatus {
   // +k8s:optional
   // +k8s:minimum=1
   optional int64 observedGeneration = 3;
+
+  // addresses are the guest's IP addresses on the pod network, at most one per IP family.
+  // +optional
+  // +listType=atomic
+  // +k8s:optional
+  // +k8s:maxItems=2
+  repeated MicroVMAddress addresses = 4;
 }
 

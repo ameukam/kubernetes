@@ -477,6 +477,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		certificatesv1beta1.PodCertificateRequestSpec{}.OpenAPIModelName():                                              schema_k8sio_api_certificates_v1beta1_PodCertificateRequestSpec(ref),
 		certificatesv1beta1.PodCertificateRequestStatus{}.OpenAPIModelName():                                            schema_k8sio_api_certificates_v1beta1_PodCertificateRequestStatus(ref),
 		computev1alpha1.MicroVM{}.OpenAPIModelName():                                                                    schema_k8sio_api_compute_v1alpha1_MicroVM(ref),
+		computev1alpha1.MicroVMAddress{}.OpenAPIModelName():                                                             schema_k8sio_api_compute_v1alpha1_MicroVMAddress(ref),
 		computev1alpha1.MicroVMBootSource{}.OpenAPIModelName():                                                          schema_k8sio_api_compute_v1alpha1_MicroVMBootSource(ref),
 		computev1alpha1.MicroVMKernelSource{}.OpenAPIModelName():                                                        schema_k8sio_api_compute_v1alpha1_MicroVMKernelSource(ref),
 		computev1alpha1.MicroVMList{}.OpenAPIModelName():                                                                schema_k8sio_api_compute_v1alpha1_MicroVMList(ref),
@@ -19542,6 +19543,28 @@ func schema_k8sio_api_compute_v1alpha1_MicroVM(ref common.ReferenceCallback) com
 	}
 }
 
+func schema_k8sio_api_compute_v1alpha1_MicroVMAddress(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MicroVMAddress is an IP address of a microVM guest.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"ip": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ip is an IPv4 or IPv6 address on the pod network.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"ip"},
+			},
+		},
+	}
+}
+
 func schema_k8sio_api_compute_v1alpha1_MicroVMBootSource(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -19802,11 +19825,29 @@ func schema_k8sio_api_compute_v1alpha1_MicroVMStatus(ref common.ReferenceCallbac
 							Format:      "int64",
 						},
 					},
+					"addresses": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "addresses are the guest's IP addresses on the pod network, at most one per IP family.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(computev1alpha1.MicroVMAddress{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			metav1.Condition{}.OpenAPIModelName()},
+			computev1alpha1.MicroVMAddress{}.OpenAPIModelName(), metav1.Condition{}.OpenAPIModelName()},
 	}
 }
 

@@ -27,6 +27,11 @@ func (in MicroVM) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in MicroVMAddress) OpenAPIModelName() string {
+	return "io.k8s.api.compute.v1alpha1.MicroVMAddress"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in MicroVMBootSource) OpenAPIModelName() string {
 	return "io.k8s.api.compute.v1alpha1.MicroVMBootSource"
 }

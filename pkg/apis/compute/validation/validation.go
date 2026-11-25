@@ -17,9 +17,13 @@ limitations under the License.
 package validation
 
 import (
+	"strings"
+
 	"k8s.io/apimachinery/pkg/api/resource"
 	apimachineryvalidation "k8s.io/apimachinery/pkg/api/validation"
-	metav1validation "k8s.io/apimachinery/pkg/apis/meta/v1/validation"
+	unversionedvalidation "k8s.io/apimachinery/pkg/apis/meta/v1/validation"
+	"k8s.io/apimachinery/pkg/util/sets"
+	utilvalidation "k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/kubernetes/pkg/apis/compute"
 	apivalidation "k8s.io/kubernetes/pkg/apis/core/validation"
@@ -48,7 +52,8 @@ func ValidateMicroVMStatusUpdate(vm, oldVM *compute.MicroVM) field.ErrorList {
 	allErrs := apivalidation.ValidateObjectMetaUpdate(&vm.ObjectMeta, &oldVM.ObjectMeta, field.NewPath("metadata"))
 	// phase and observedGeneration are covered by declarative validation; conditions are
 	// also checked here because the shared condition validation is handwritten.
-	allErrs = append(allErrs, metav1validation.ValidateConditions(vm.Status.Conditions, field.NewPath("status", "conditions"))...)
+	allErrs = append(allErrs, unversionedvalidation.ValidateConditions(vm.Status.Conditions, field.NewPath("status", "conditions"))...)
+	allErrs = append(allErrs, validateAddresses(vm.Status.Addresses, field.NewPath("status", "addresses"))...)
 	return allErrs
 }
 
@@ -57,4 +62,29 @@ func validateMemory(q resource.Quantity, fldPath *field.Path) field.ErrorList {
 		return field.ErrorList{field.Invalid(fldPath, q.String(), "must be at least "+minMicroVMMemory.String())}
 	}
 	return nil
+}
+
+// validateAddresses allows at most one address per IP family; declarative validation caps the count.
+func validateAddresses(addresses []compute.MicroVMAddress, fldPath *field.Path) field.ErrorList {
+	var allErrs field.ErrorList
+	families := sets.New[bool]()
+	for i, a := range addresses {
+		idxPath := fldPath.Index(i).Child("ip")
+		if a.IP == "" {
+			continue // covered by declarative validation (required)
+		}
+		errs := utilvalidation.IsValidIP(idxPath, a.IP)
+		if len(errs) > 0 {
+			allErrs = append(allErrs, errs...)
+			continue
+		}
+		// Endpoints are built from these addresses, so they follow the EndpointSlice rules.
+		allErrs = append(allErrs, apivalidation.ValidateEndpointIP(a.IP, idxPath)...)
+		isV4 := !strings.Contains(a.IP, ":")
+		if families.Has(isV4) {
+			allErrs = append(allErrs, field.Invalid(idxPath, a.IP, "at most one address per IP family"))
+		}
+		families.Insert(isV4)
+	}
+	return allErrs
 }

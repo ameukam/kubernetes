@@ -38,6 +38,15 @@ func (MicroVM) SwaggerDoc() map[string]string {
 	return map_MicroVM
 }
 
+var map_MicroVMAddress = map[string]string{
+	"":   "MicroVMAddress is an IP address of a microVM guest.",
+	"ip": "ip is an IPv4 or IPv6 address on the pod network.",
+}
+
+func (MicroVMAddress) SwaggerDoc() map[string]string {
+	return map_MicroVMAddress
+}
+
 var map_MicroVMBootSource = map[string]string{
 	"":         "MicroVMBootSource selects how a microVM guest starts. Exactly one member must be set. Artifact names are resolved by the node's VMM driver; they are not OCI image references.",
 	"snapshot": "snapshot restores the guest from a snapshot known to the node's VMM driver.",
@@ -104,6 +113,7 @@ var map_MicroVMStatus = map[string]string{
 	"phase":              "phase is a coarse summary of the microVM's state. Conditions carry the details.",
 	"conditions":         "conditions describe the current state of the microVM.",
 	"observedGeneration": "observedGeneration is the spec generation the node last acted on.",
+	"addresses":          "addresses are the guest's IP addresses on the pod network, at most one per IP family.",
 }
 
 func (MicroVMStatus) SwaggerDoc() map[string]string {

@@ -136,6 +136,44 @@ func Validate_MicroVM(
 	return errs
 }
 
+// Validate_MicroVMAddress validates an instance of MicroVMAddress according
+// to declarative validation rules in the API schema.
+func Validate_MicroVMAddress(
+	ctx context.Context, op operation.Operation, fldPath *field.Path,
+	obj, oldObj *computev1alpha1.MicroVMAddress) (errs field.ErrorList) {
+
+	{ // field computev1alpha1.MicroVMAddress.IP
+		fn := func(
+			fldPath *field.Path,
+			obj, oldObj *string,
+			oldValueCorrelated bool) (errs field.ErrorList) {
+			// don't revalidate unchanged data
+			if oldValueCorrelated && op.Type == operation.Update {
+				if obj == oldObj || (obj != nil && oldObj != nil && *obj == *oldObj) {
+					return nil
+				}
+			}
+			// call field-attached validations
+			earlyReturn := false
+			if e := validate.RequiredValue(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
+				errs = append(errs, e...)
+				earlyReturn = true
+			}
+			if earlyReturn {
+				return // do not proceed
+			}
+			return
+		}
+		oldVal := safe.Field(oldObj,
+			func(oldObj *computev1alpha1.MicroVMAddress) *string {
+				return &oldObj.IP
+			})
+		errs = append(errs, fn(fldPath.Child("ip"), &obj.IP, oldVal, oldObj != nil)...)
+	}
+
+	return errs
+}
+
 var unionMembershipFor_k8s_io_api_compute_v1alpha1_MicroVMBootSource_ = validate.NewUnionMembership(validate.NewUnionMember("snapshot"), validate.NewUnionMember("kernel"))
 
 // Validate_MicroVMBootSource validates an instance of MicroVMBootSource according
@@ -642,6 +680,42 @@ func Validate_MicroVMStatus(
 				return oldObj.ObservedGeneration
 			})
 		errs = append(errs, fn(fldPath.Child("observedGeneration"), obj.ObservedGeneration, oldVal, oldObj != nil)...)
+	}
+
+	{ // field computev1alpha1.MicroVMStatus.Addresses
+		fn := func(
+			fldPath *field.Path,
+			obj, oldObj []computev1alpha1.MicroVMAddress,
+			oldValueCorrelated bool) (errs field.ErrorList) {
+			// don't revalidate unchanged data
+			if oldValueCorrelated && op.Type == operation.Update {
+				if validate.SemanticDeepEqual(obj, oldObj) {
+					return nil
+				}
+			}
+			// call field-attached validations
+			earlyReturn := false
+			if e := validate.MaxItems(ctx, op, fldPath, obj, oldObj, 2).MarkShortCircuit(); len(e) != 0 {
+				errs = append(errs, e...)
+				earlyReturn = true
+			}
+			if e := validate.OptionalSlice(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
+				earlyReturn = true
+			}
+			if earlyReturn {
+				return // do not proceed
+			}
+			// iterate the list and call the type's validation function
+			if e := validate.EachValSliceVal(ctx, op, fldPath, obj, oldObj, nil, nil, Validate_MicroVMAddress); len(e) != 0 {
+				errs = append(errs, e...)
+			}
+			return
+		}
+		oldVal := safe.Field(oldObj,
+			func(oldObj *computev1alpha1.MicroVMStatus) []computev1alpha1.MicroVMAddress {
+				return oldObj.Addresses
+			})
+		errs = append(errs, fn(fldPath.Child("addresses"), obj.Addresses, oldVal, oldObj != nil)...)
 	}
 
 	return errs

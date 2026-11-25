@@ -72,6 +72,11 @@
         "message": "messageValue"
       }
     ],
-    "observedGeneration": 3
+    "observedGeneration": 3,
+    "addresses": [
+      {
+        "ip": "ipValue"
+      }
+    ]
   }
 }
