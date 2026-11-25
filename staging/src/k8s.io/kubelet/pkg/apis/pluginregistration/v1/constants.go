@@ -23,4 +23,6 @@ const (
 	DevicePlugin = "DevicePlugin"
 	// DRAPlugin identifier for registered Dynamic Resourc Allocation plugins
 	DRAPlugin = "DRAPlugin"
+	// MicroVMDriver identifier for registered MicroVM drivers
+	MicroVMDriver = "MicroVMDriver"
 )

@@ -1,0 +1,208 @@
+/*
+Copyright The Kubernetes Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// To regenerate api.pb.go run `hack/update-codegen.sh protobindings`
+
+syntax = "proto3";
+
+package k8s.io.kubelet.pkg.apis.microvm.v1alpha1;
+option go_package = "k8s.io/kubelet/pkg/apis/microvm/v1alpha1";
+
+// MicroVMDriver runs the MicroVMs that the kubelet assigns to its node.
+//
+// Every call is keyed by the MicroVM's UID and is idempotent, so the kubelet can
+// retry any call after a timeout or restart without creating duplicates.
+//
+// The driver is the source of truth for what runs on the node; the kubelet keeps
+// no state of its own and reconciles from ListVMs and WatchVMs. The driver must
+// therefore never lose track of a guest: after its own restart it re-adopts every
+// VM it started and reports it in ListVMs, or stops and removes it, before
+// answering any call. A driver restart that loses revision history changes
+// instance_id, which tells the kubelet to list again.
+//
+// The kubelet takes a running VM that disappears from the driver's view as lost
+// and fails its MicroVM for good. A guest that dies is therefore reported as
+// FAILED or STOPPED, and a VM leaves the view only through RemoveVM.
+//
+// Error codes: InvalidArgument for malformed requests; AlreadyExists when RunVM
+// is called again for a UID with different arguments; FailedPrecondition for
+// boot sources the driver cannot resolve, and from WatchVMs when instance_id does
+// not match; OutOfRange from WatchVMs when from_revision is no longer available;
+// ResourceExhausted when the driver has no capacity; Unavailable for transient
+// failures that the kubelet should retry. StopVM and RemoveVM never fail because
+// a UID is unknown.
+service MicroVMDriver {
+  // GetInfo describes the driver. It is called once after registration.
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse) {}
+
+  // RunVM starts the MicroVM, or returns its current status if it already
+  // exists. It returns once the VM is created; RUNNING and readiness are
+  // reported through WatchVMs.
+  rpc RunVM(RunVMRequest) returns (RunVMResponse) {}
+
+  // StopVM stops the guest, waiting at most timeout_seconds for a clean
+  // shutdown before forcing it. Stopping a stopped or unknown VM succeeds.
+  // Deleting a MicroVM object waits for the node, so the kubelet calls StopVM
+  // and RemoveVM before it confirms the deletion.
+  rpc StopVM(StopVMRequest) returns (StopVMResponse) {}
+
+  // RemoveVM releases everything held for the VM: process, memory, network
+  // and disks. It stops the VM first if needed. Removing an unknown VM succeeds.
+  rpc RemoveVM(RemoveVMRequest) returns (RemoveVMResponse) {}
+
+  // ListVMs returns every VM the driver holds, including every VM whose RunVM
+  // returned before the call, and the revision of that view.
+  rpc ListVMs(ListVMsRequest) returns (ListVMsResponse) {}
+
+  // WatchVMs streams changes after from_revision for the given instance_id. If
+  // that revision is no longer available the stream fails with OutOfRange; if
+  // the instance changed it fails with FailedPrecondition. In both cases the
+  // kubelet lists again. Drivers may coalesce several changes to one VM into
+  // one event, and send a heartbeat event at least every
+  // heartbeat_interval_seconds so the kubelet can tell a stuck driver from an
+  // idle one.
+  rpc WatchVMs(WatchVMsRequest) returns (stream VMEvent) {}
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  // name is the driver name, as registered with the kubelet.
+  string name = 1;
+  // boot_sources lists the boot sources the driver supports.
+  repeated BootSourceType boot_sources = 2;
+  // max_vms is the most VMs the driver can hold at once. 0 means no driver limit.
+  int64 max_vms = 3;
+  // instance_id changes whenever the driver loses its revision history, for
+  // example on restart. Revisions are only comparable within one instance.
+  string instance_id = 4;
+  // heartbeat_interval_seconds is the longest the driver stays silent on a
+  // WatchVMs stream. The kubelet treats a longer silence as a stuck driver.
+  int64 heartbeat_interval_seconds = 5;
+}
+
+enum BootSourceType {
+  BOOT_SOURCE_TYPE_UNSPECIFIED = 0;
+  SNAPSHOT = 1;
+  KERNEL = 2;
+}
+
+// VMRef identifies a MicroVM. namespace and name are passed to the node's CNI
+// plugins, as container runtimes do for pods; uid is the key for every call.
+message VMRef {
+  string uid = 1;
+  string namespace = 2;
+  string name = 3;
+}
+
+message Resources {
+  int32 vcpu_count = 1;
+  int64 memory_bytes = 2;
+}
+
+message SnapshotBoot {
+  // name identifies a snapshot known to the driver.
+  string name = 1;
+}
+
+message KernelBoot {
+  // kernel identifies a guest kernel known to the driver.
+  string kernel = 1;
+  // root_disk identifies a root disk image known to the driver.
+  string root_disk = 2;
+  // command_line is appended to the guest kernel command line.
+  string command_line = 3;
+}
+
+message RunVMRequest {
+  VMRef vm = 1;
+  // generation is the MicroVM's metadata.generation; the driver echoes it in
+  // VMStatus.observed_generation.
+  int64 generation = 2;
+  Resources resources = 3;
+  oneof boot {
+    SnapshotBoot snapshot = 4;
+    KernelBoot kernel = 5;
+  }
+}
+
+message RunVMResponse {
+  VMStatus status = 1;
+}
+
+message StopVMRequest {
+  string uid = 1;
+  int64 timeout_seconds = 2;
+}
+
+message StopVMResponse {}
+
+message RemoveVMRequest {
+  string uid = 1;
+}
+
+message RemoveVMResponse {}
+
+message ListVMsRequest {}
+
+message ListVMsResponse {
+  repeated VMStatus vms = 1;
+  // revision identifies this view; pass it to WatchVMs to get later changes.
+  uint64 revision = 2;
+  // instance_id is the driver instance that produced this view.
+  string instance_id = 3;
+}
+
+message WatchVMsRequest {
+  uint64 from_revision = 1;
+  // instance_id must match the instance that produced from_revision.
+  string instance_id = 2;
+}
+
+message VMEvent {
+  uint64 revision = 1;
+  // status is unset on heartbeat events.
+  VMStatus status = 2;
+  // removed is true when the driver no longer holds the VM, which only RemoveVM
+  // causes.
+  bool removed = 3;
+  // heartbeat is true for events that only show the driver is alive.
+  bool heartbeat = 4;
+}
+
+enum VMState {
+  VM_STATE_UNSPECIFIED = 0;
+  CREATED = 1;
+  RUNNING = 2;
+  STOPPED = 3;
+  FAILED = 4;
+}
+
+message VMStatus {
+  VMRef vm = 1;
+  VMState state = 2;
+  // reason is a short CamelCase reason for the state, for example SnapshotNotFound.
+  string reason = 3;
+  string message = 4;
+  int64 observed_generation = 5;
+  // addresses are the guest's IPs on the pod network, at most one per IP family,
+  // so a dual-stack network reports one IPv4 and one IPv6 address.
+  repeated string addresses = 6;
+  // ready is true when the guest is ready to receive traffic.
+  bool ready = 7;
+  // started_at is when the guest started running, in Unix nanoseconds. 0 if never.
+  int64 started_at_unix_nanos = 8;
+}
