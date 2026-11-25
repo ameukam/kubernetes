@@ -277,6 +277,16 @@ func buildControllerRoles() ([]rbacv1.ClusterRole, []rbacv1.ClusterRoleBinding) 
 				rbacv1helpers.NewRule("update").Groups(computeGroup).Resources("microvms/status").RuleOrDie(),
 			},
 		})
+		addControllerRole(&controllerRoles, &controllerRoleBindings, rbacv1.ClusterRole{
+			// Same name as in k8s.io/kubernetes/cmd/kube-controller-manager/names.
+			ObjectMeta: metav1.ObjectMeta{Name: saRolePrefix + "microvm-endpoints-controller"},
+			Rules: []rbacv1.PolicyRule{
+				rbacv1helpers.NewRule("get", "list", "watch").Groups(legacyGroup).Resources("services", "nodes").RuleOrDie(),
+				rbacv1helpers.NewRule("get", "list", "watch").Groups(computeGroup).Resources("microvms").RuleOrDie(),
+				rbacv1helpers.NewRule("get", "list", "watch", "create", "update", "delete").Groups(discoveryGroup).Resources("endpointslices").RuleOrDie(),
+				eventsRule(),
+			},
+		})
 	}
 	if utilfeature.DefaultFeatureGate.Enabled(features.DRAResourcePoolStatus) {
 		addControllerRole(&controllerRoles, &controllerRoleBindings, rbacv1.ClusterRole{
