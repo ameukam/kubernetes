@@ -92,6 +92,9 @@ var conditionReasonPattern = regexp.MustCompile(`^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-
 // errNotSynced means a decision needs both the API view and the driver view.
 var errNotSynced = errors.New("waiting for the API server and the driver to sync")
 
+// errShuttingDown defers the start of a MicroVM while the node is shutting down.
+var errShuttingDown = errors.New("the node is shutting down")
+
 // Config configures a Manager.
 type Config struct {
 	// NodeName is this node; only MicroVMs bound to it are run.
@@ -107,6 +110,9 @@ type Config struct {
 	// OrphanStopTimeout is the graceful stop given to guests whose MicroVM no
 	// longer exists. Default 10s.
 	OrphanStopTimeout time.Duration
+	// ShuttingDown reports whether the node is shutting down; no MicroVM is started
+	// meanwhile. Nil means never.
+	ShuttingDown func() bool
 }
 
 // Manager reconciles MicroVMs bound to this node with the driver.
@@ -282,7 +288,7 @@ func (m *Manager) processNext(ctx context.Context) bool {
 	if err := m.sync(ctx, uid); err != nil {
 		logger := klog.FromContext(ctx)
 		switch {
-		case errors.Is(err, errNotSynced):
+		case errors.Is(err, errNotSynced), errors.Is(err, errShuttingDown):
 		case apierrors.IsForbidden(err) && m.queue.NumRequeues(uid) < quietForbiddenRetries:
 			logger.V(4).Info("MicroVM write refused, retrying", "uid", uid, "err", err)
 		default:
@@ -349,7 +355,11 @@ func (m *Manager) sync(ctx context.Context, uid types.UID) error {
 		}
 		return m.start(ctx, vm)
 	default:
-		return m.writeStatus(ctx, vm, statusFor(vm, st))
+		want := statusFor(vm, st)
+		if st.GetState() == drvapi.VMState_STOPPED && m.shuttingDown() {
+			want = failedStatus(vm, ReasonNodeShutdown, nodeShutdownMessage)
+		}
+		return m.writeStatus(ctx, vm, want)
 	}
 }
 
@@ -397,6 +407,9 @@ func stopTimeout(vm *computev1alpha1.MicroVM) time.Duration {
 
 // start admits a MicroVM against the driver's capacity and asks the driver to run it.
 func (m *Manager) start(ctx context.Context, vm *computev1alpha1.MicroVM) error {
+	if m.shuttingDown() {
+		return errShuttingDown
+	}
 	if msg, ok := m.admit(); !ok {
 		return m.writeStatus(ctx, vm, failedStatus(vm, codes.ResourceExhausted.String(), msg))
 	}

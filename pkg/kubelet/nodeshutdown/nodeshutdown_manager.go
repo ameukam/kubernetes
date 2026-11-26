@@ -60,6 +60,10 @@ type Config struct {
 	ShutdownGracePeriodByPodPriority []kubeletconfig.ShutdownGracePeriodByPodPriority
 	StateDirectory                   string
 	Clock                            clock.Clock
+	// ShutdownHooks are called when the node starts shutting down, alongside Pod
+	// termination, with the grace period of the lowest-priority Pods, and must return
+	// within it. Linux only.
+	ShutdownHooks []func(ctx context.Context, gracePeriod time.Duration)
 }
 
 // managerStub is a fake node shutdown managerImpl .

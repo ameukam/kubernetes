@@ -1115,7 +1115,12 @@ func NewMainKubelet(ctx context.Context,
 		kubeDeps.Recorder,
 	)
 	if kubeDeps.MicroVMClient != nil && utilfeature.DefaultFeatureGate.Enabled(features.MicroVM) {
-		klet.microVMManager = microvm.NewManager(microvm.Config{NodeName: string(nodeName), Client: kubeDeps.MicroVMClient})
+		klet.microVMManager = microvm.NewManager(microvm.Config{
+			NodeName: string(nodeName),
+			Client:   kubeDeps.MicroVMClient,
+			// The shutdown manager is created below, before anything calls this.
+			ShuttingDown: func() bool { return klet.shutdownManager.ShutdownStatus() != nil },
+		})
 	}
 
 	// If the experimentalMounterPathFlag is set, we do not want to
@@ -1239,6 +1244,10 @@ func NewMainKubelet(ctx context.Context,
 		util.SetNodeOwnerFunc(ctx, klet.heartbeatClient, string(klet.nodeName)))
 
 	// setup node shutdown manager
+	var shutdownHooks []func(context.Context, time.Duration)
+	if klet.microVMManager != nil {
+		shutdownHooks = append(shutdownHooks, klet.microVMManager.Shutdown)
+	}
 	shutdownManager := nodeshutdown.NewManager(&nodeshutdown.Config{
 		Logger:                           logger,
 		VolumeManager:                    klet.volumeManager,
@@ -1251,6 +1260,7 @@ func NewMainKubelet(ctx context.Context,
 		ShutdownGracePeriodCriticalPods:  kubeCfg.ShutdownGracePeriodCriticalPods.Duration,
 		ShutdownGracePeriodByPodPriority: kubeCfg.ShutdownGracePeriodByPodPriority,
 		StateDirectory:                   rootDirectory,
+		ShutdownHooks:                    shutdownHooks,
 	})
 	klet.shutdownManager = shutdownManager
 	handlers = append(handlers, shutdownManager)

@@ -24,6 +24,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -735,6 +736,60 @@ func Test_managerImpl_processShutdownEvent(t *testing.T) {
 				t.Errorf("managerImpl.processShutdownEvent() should have logged %s, see actual output above.", tt.expectedOutputContains)
 			}
 		})
+	}
+}
+
+// releaseRecorder records when the inhibit lock is released.
+type releaseRecorder struct {
+	*fakeDbus
+	released atomic.Bool
+}
+
+func (r *releaseRecorder) ReleaseInhibitLock(lock systemd.InhibitLock) error {
+	r.released.Store(true)
+	return nil
+}
+
+// Test_processShutdownEvent_ShutdownHooks checks that shutdown hooks get the grace
+// period of the lowest-priority Pods and finish before the inhibit lock is released.
+func Test_processShutdownEvent_ShutdownHooks(t *testing.T) {
+	tCtx := ktesting.Init(t)
+	dbus := &releaseRecorder{fakeDbus: &fakeDbus{}}
+	var gotGracePeriod time.Duration
+	var releasedDuringHook bool
+	m := &managerImpl{
+		logger:         klog.FromContext(tCtx),
+		recorder:       &record.FakeRecorder{},
+		nodeRef:        &v1.ObjectReference{Kind: "Node", Name: "test", UID: types.UID("test")},
+		getPods:        func() []*v1.Pod { return []*v1.Pod{makePod("normal-pod", 1, nil)} },
+		syncNodeStatus: func(context.Context) {},
+		dbusCon:        dbus,
+		podManager: &podManager{
+			logger:        klog.FromContext(tCtx),
+			volumeManager: volumemanager.NewFakeVolumeManager([]v1.UniqueVolumeName{}, 0, nil, false),
+			shutdownGracePeriodByPodPriority: []kubeletconfig.ShutdownGracePeriodByPodPriority{
+				{Priority: 1, ShutdownGracePeriodSeconds: 10},
+				{Priority: 2, ShutdownGracePeriodSeconds: 20},
+			},
+			killPodFunc: func(*v1.Pod, bool, *int64, func(*v1.PodStatus)) error { return nil },
+			clock:       testingclock.NewFakeClock(time.Now()),
+		},
+		shutdownHooks: []func(context.Context, time.Duration){func(_ context.Context, gracePeriod time.Duration) {
+			time.Sleep(50 * time.Millisecond) // outlast the Pod kills
+			gotGracePeriod, releasedDuringHook = gracePeriod, dbus.released.Load()
+		}},
+	}
+	if err := m.processShutdownEvent(tCtx); err != nil {
+		t.Fatal(err)
+	}
+	if gotGracePeriod != 10*time.Second {
+		t.Errorf("hook grace period = %s, want 10s, the lowest-priority Pods' period", gotGracePeriod)
+	}
+	if releasedDuringHook {
+		t.Error("the inhibit lock was released before the hook returned")
+	}
+	if !dbus.released.Load() {
+		t.Error("the inhibit lock was not released")
 	}
 }
 
