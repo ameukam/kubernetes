@@ -65,7 +65,10 @@ func (m *Manager) Shutdown(ctx context.Context, gracePeriod time.Duration) {
 	var wg sync.WaitGroup
 	for _, uid := range uids {
 		wg.Go(func() {
-			if _, err := drv.StopVM(ctx, &drvapi.StopVMRequest{Uid: string(uid), TimeoutSeconds: int64(stop.Seconds())}); err != nil {
+			begin := time.Now()
+			_, err := drv.StopVM(ctx, &drvapi.StopVMRequest{Uid: string(uid), TimeoutSeconds: int64(stop.Seconds())})
+			observeDriverCall("StopVM", begin, err)
+			if err != nil {
 				logger.Error(err, "Failed to stop a MicroVM for node shutdown", "uid", uid)
 				return
 			}

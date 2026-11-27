@@ -1118,6 +1118,7 @@ func NewMainKubelet(ctx context.Context,
 		klet.microVMManager = microvm.NewManager(microvm.Config{
 			NodeName: string(nodeName),
 			Client:   kubeDeps.MicroVMClient,
+			Recorder: kubeDeps.Recorder,
 			// The shutdown manager is created below, before anything calls this.
 			ShuttingDown: func() bool { return klet.shutdownManager.ShutdownStatus() != nil },
 		})

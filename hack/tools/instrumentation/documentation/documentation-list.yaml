@@ -4108,6 +4108,62 @@
   componentEndpoints:
   - component: kubelet
     endpoint: /metrics
+- name: microvm_driver_operations_duration_seconds
+  subsystem: kubelet
+  help: Duration in seconds of the calls to the MicroVM driver
+  type: Histogram
+  stabilityLevel: ALPHA
+  labels:
+  - grpc_status_code
+  - method_name
+  buckets:
+  - 0.001
+  - 0.001988998488765196
+  - 0.003956114988310233
+  - 0.007868706733130395
+  - 0.015650845800732876
+  - 0.031129508645554804
+  - 0.0619165456520116
+  - 0.12315191573141233
+  - 0.2449489742783179
+  - 0.4872031396641592
+  - 0.9690463085136712
+  - 1.9274316431771839
+  - 3.833658625477637
+  - 7.625141212516679
+  - 15.166394348316887
+  - 30.165935438819293
+  - 60.00000000000004
+  componentEndpoints:
+  - component: kubelet
+    endpoint: /metrics
+- name: microvm_start_duration_seconds
+  subsystem: kubelet
+  help: Duration in seconds from kubelet seeing a MicroVM for the first time to the
+    MicroVM running
+  type: Histogram
+  stabilityLevel: ALPHA
+  buckets:
+  - 0.001
+  - 0.001988998488765196
+  - 0.003956114988310233
+  - 0.007868706733130395
+  - 0.015650845800732876
+  - 0.031129508645554804
+  - 0.0619165456520116
+  - 0.12315191573141233
+  - 0.2449489742783179
+  - 0.4872031396641592
+  - 0.9690463085136712
+  - 1.9274316431771839
+  - 3.833658625477637
+  - 7.625141212516679
+  - 15.166394348316887
+  - 30.165935438819293
+  - 60.00000000000004
+  componentEndpoints:
+  - component: kubelet
+    endpoint: /metrics
 - name: mirror_pods
   subsystem: kubelet
   help: The number of mirror pods the kubelet will try to create (one per admitted

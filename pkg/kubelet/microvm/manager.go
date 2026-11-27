@@ -35,10 +35,12 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/time/rate"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	computev1alpha1 "k8s.io/api/compute/v1alpha1"
+	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,10 +51,12 @@ import (
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/client-go/util/workqueue"
 	"k8s.io/klog/v2"
 	drvapi "k8s.io/kubelet/pkg/apis/microvm/v1alpha1"
 	apivalidation "k8s.io/kubernetes/pkg/apis/core/validation"
+	"k8s.io/kubernetes/pkg/kubelet/metrics"
 )
 
 const (
@@ -73,6 +77,13 @@ const (
 	quietForbiddenRetries = 10
 	// resyncPeriod is how often every MicroVM is reconciled even without changes.
 	resyncPeriod = 5 * time.Minute
+	// eventRate and eventBurst limit the MicroVM events the manager records: a node
+	// restart fails every MicroVM at once, and the kubelet's event queue is shared
+	// with Pods. The MicroVMs' status keeps every reason.
+	eventRate  = 5
+	eventBurst = 50
+	// maxEventMessageLength caps event messages, which can carry driver text.
+	maxEventMessageLength = 1024
 	// Limits of metav1.Condition, which driver-supplied values must fit.
 	maxConditionReasonLength  = 1024
 	maxConditionMessageLength = 32 * 1024
@@ -113,6 +124,8 @@ type Config struct {
 	// ShuttingDown reports whether the node is shutting down; no MicroVM is started
 	// meanwhile. Nil means never.
 	ShuttingDown func() bool
+	// Recorder records the failures of MicroVMs as events. Nil records none.
+	Recorder record.EventRecorder
 }
 
 // Manager reconciles MicroVMs bound to this node with the driver.
@@ -133,6 +146,9 @@ type Manager struct {
 	// that a graceful stop does not hold a worker; stopped, the ones that were.
 	stopping map[types.UID]struct{}
 	stopped  map[types.UID]struct{}
+	// firstSeen holds when the MicroVMs that have not started yet were first seen.
+	firstSeen map[types.UID]time.Time
+	events    *rate.Limiter
 	// startedWhileListing holds the guests that RunVM reported while a ListVMs was
 	// in flight, and is nil otherwise: the list can predate them, and replacing the
 	// driver's view with it must not make them look lost.
@@ -172,6 +188,8 @@ func NewManager(cfg Config) *Manager {
 		confirmed:     map[types.UID]struct{}{},
 		stopping:      map[types.UID]struct{}{},
 		stopped:       map[types.UID]struct{}{},
+		firstSeen:     map[types.UID]time.Time{},
+		events:        rate.NewLimiter(eventRate, eventBurst),
 		driver:        cfg.Driver,
 		driverChanged: make(chan struct{}),
 	}
@@ -258,6 +276,9 @@ func (m *Manager) setDesired(obj any) {
 	if _, gone := m.confirmed[vm.UID]; gone {
 		return
 	}
+	if _, known := m.desired[vm.UID]; !known && vm.Status.Phase == "" {
+		m.firstSeen[vm.UID] = time.Now()
+	}
 	m.desired[vm.UID] = vm
 	m.queue.Add(vm.UID)
 }
@@ -275,6 +296,7 @@ func (m *Manager) deleteDesired(obj any) {
 	delete(m.written, vm.UID)
 	delete(m.confirmed, vm.UID)
 	delete(m.stopped, vm.UID)
+	delete(m.firstSeen, vm.UID)
 	m.mu.Unlock()
 	m.queue.Add(vm.UID)
 }
@@ -385,6 +407,12 @@ func (m *Manager) stopInBackground(ctx context.Context, uid types.UID, timeout t
 		if err != nil {
 			if !errors.Is(err, errNotSynced) {
 				klog.FromContext(ctx).Error(err, "Failed to stop and remove MicroVM guest", "uid", uid)
+				m.mu.Lock()
+				vm := m.desired[uid]
+				m.mu.Unlock()
+				if vm != nil {
+					m.event(vm, v1.EventTypeWarning, "FailedStop", fmt.Sprintf("Failed to stop and remove the guest: %v", err))
+				}
 			}
 			m.queue.AddRateLimited(uid)
 			return
@@ -434,7 +462,9 @@ func (m *Manager) start(ctx context.Context, vm *computev1alpha1.MicroVM) error 
 	if drv == nil {
 		return errNotSynced
 	}
+	begin := time.Now()
 	resp, err := drv.RunVM(cctx, req)
+	observeDriverCall("RunVM", begin, err)
 	if err != nil {
 		switch status.Code(err) {
 		case codes.InvalidArgument, codes.AlreadyExists, codes.FailedPrecondition, codes.ResourceExhausted:
@@ -482,12 +512,18 @@ func (m *Manager) stopAndRemove(ctx context.Context, uid types.UID, timeout time
 	}
 	sctx, cancel := context.WithTimeout(ctx, timeout+driverCallTimeout)
 	defer cancel()
-	if _, err := drv.StopVM(sctx, &drvapi.StopVMRequest{Uid: string(uid), TimeoutSeconds: int64(timeout.Seconds())}); err != nil {
+	begin := time.Now()
+	_, err := drv.StopVM(sctx, &drvapi.StopVMRequest{Uid: string(uid), TimeoutSeconds: int64(timeout.Seconds())})
+	observeDriverCall("StopVM", begin, err)
+	if err != nil {
 		return fmt.Errorf("StopVM %s: %w", uid, err)
 	}
 	rctx, cancel2 := context.WithTimeout(ctx, driverCallTimeout)
 	defer cancel2()
-	if _, err := drv.RemoveVM(rctx, &drvapi.RemoveVMRequest{Uid: string(uid)}); err != nil {
+	begin = time.Now()
+	_, err = drv.RemoveVM(rctx, &drvapi.RemoveVMRequest{Uid: string(uid)})
+	observeDriverCall("RemoveVM", begin, err)
+	if err != nil {
 		return fmt.Errorf("RemoveVM %s: %w", uid, err)
 	}
 	m.mu.Lock()
@@ -572,8 +608,45 @@ func (m *Manager) writeStatus(ctx context.Context, vm *computev1alpha1.MicroVM, 
 	}
 	m.mu.Lock()
 	m.written[vm.UID] = writtenStatus{basedOn: vm.ResourceVersion, status: want}
+	seen, starting := m.firstSeen[vm.UID]
+	if want.Phase != "" {
+		delete(m.firstSeen, vm.UID)
+	}
 	m.mu.Unlock()
+	if starting && want.Phase == computev1alpha1.MicroVMRunning {
+		metrics.MicroVMStartDuration.Observe(time.Since(seen).Seconds())
+	}
+	if want.Phase == computev1alpha1.MicroVMFailed && vm.Status.Phase != computev1alpha1.MicroVMFailed && len(want.Conditions) > 0 {
+		msg := want.Conditions[0].Message
+		if msg == "" {
+			msg = "The MicroVM failed."
+		}
+		m.event(vm, v1.EventTypeWarning, want.Conditions[0].Reason, msg)
+	}
 	return nil
+}
+
+// event records an event on a MicroVM. The reference is built here because the
+// kubelet's scheme does not know the compute.k8s.io types.
+func (m *Manager) event(vm *computev1alpha1.MicroVM, eventType, reason, msg string) {
+	if m.cfg.Recorder == nil || !m.events.Allow() {
+		return
+	}
+	if len(msg) > maxEventMessageLength {
+		msg = strings.ToValidUTF8(msg[:maxEventMessageLength], "")
+	}
+	m.cfg.Recorder.Event(&v1.ObjectReference{
+		APIVersion: computev1alpha1.SchemeGroupVersion.String(),
+		Kind:       "MicroVM",
+		Namespace:  vm.Namespace,
+		Name:       vm.Name,
+		UID:        vm.UID,
+	}, eventType, reason, msg)
+}
+
+// observeDriverCall records the duration and result of a call to the driver.
+func observeDriverCall(method string, start time.Time, err error) {
+	metrics.MicroVMDriverOperationsDuration.WithLabelValues(method, status.Code(err).String()).Observe(time.Since(start).Seconds())
 }
 
 // statusFor maps the driver's view of a guest to MicroVM status. A guest that is
