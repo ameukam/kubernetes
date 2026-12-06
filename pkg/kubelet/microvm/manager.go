@@ -111,6 +111,8 @@ type Manager struct {
 	// that a graceful stop does not hold a worker; stopped, the ones that were.
 	stopping map[types.UID]struct{}
 	stopped  map[types.UID]struct{}
+	// firstSeen holds when the MicroVMs that have not started yet were first seen.
+	firstSeen map[types.UID]time.Time
 	// startedWhileListing holds the guests that RunVM reported while a ListVMs was
 	// in flight, and is nil otherwise: the list can predate them, and replacing the
 	// driver's view with it must not make them look lost.
@@ -150,6 +152,7 @@ func NewManager(cfg Config) *Manager {
 		confirmed:     map[types.UID]struct{}{},
 		stopping:      map[types.UID]struct{}{},
 		stopped:       map[types.UID]struct{}{},
+		firstSeen:     map[types.UID]time.Time{},
 		driver:        cfg.Driver,
 		driverChanged: make(chan struct{}),
 	}
@@ -194,6 +197,9 @@ func (m *Manager) setDesired(obj any) {
 	if _, gone := m.confirmed[vm.UID]; gone {
 		return
 	}
+	if _, known := m.desired[vm.UID]; !known && vm.Status.Phase == "" {
+		m.firstSeen[vm.UID] = time.Now()
+	}
 	m.desired[vm.UID] = vm
 	m.queue.Add(vm.UID)
 }
@@ -211,6 +217,7 @@ func (m *Manager) deleteDesired(obj any) {
 	delete(m.written, vm.UID)
 	delete(m.confirmed, vm.UID)
 	delete(m.stopped, vm.UID)
+	delete(m.firstSeen, vm.UID)
 	m.mu.Unlock()
 	m.queue.Add(vm.UID)
 }

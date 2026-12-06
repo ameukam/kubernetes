@@ -79,12 +79,18 @@ func (m *Manager) stopAndRemove(ctx context.Context, uid types.UID, timeout time
 	}
 	sctx, cancel := context.WithTimeout(ctx, timeout+driverCallTimeout)
 	defer cancel()
-	if _, err := drv.StopVM(sctx, &drvapi.StopVMRequest{Uid: string(uid), TimeoutSeconds: int64(timeout.Seconds())}); err != nil {
+	begin := time.Now()
+	_, err := drv.StopVM(sctx, &drvapi.StopVMRequest{Uid: string(uid), TimeoutSeconds: int64(timeout.Seconds())})
+	observeDriverCall("StopVM", begin, err)
+	if err != nil {
 		return fmt.Errorf("StopVM %s: %w", uid, err)
 	}
 	rctx, cancel2 := context.WithTimeout(ctx, driverCallTimeout)
 	defer cancel2()
-	if _, err := drv.RemoveVM(rctx, &drvapi.RemoveVMRequest{Uid: string(uid)}); err != nil {
+	begin = time.Now()
+	_, err = drv.RemoveVM(rctx, &drvapi.RemoveVMRequest{Uid: string(uid)})
+	observeDriverCall("RemoveVM", begin, err)
+	if err != nil {
 		return fmt.Errorf("RemoveVM %s: %w", uid, err)
 	}
 	m.mu.Lock()

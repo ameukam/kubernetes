@@ -45,6 +45,8 @@ const (
 	PodWorkerDurationKey               = "pod_worker_duration_seconds"
 	PodWorkerErrorsTotalKey            = "pod_worker_errors_total"
 	PodStartDurationKey                = "pod_start_duration_seconds"
+	MicroVMStartDurationKey            = "microvm_start_duration_seconds"
+	MicroVMDriverOperationsDurationKey = "microvm_driver_operations_duration_seconds"
 	PodStartSLIDurationKey             = "pod_start_sli_duration_seconds"
 	PodStartTotalDurationKey           = "pod_start_total_duration_seconds"
 	CgroupManagerOperationsKey         = "cgroup_manager_duration_seconds"
@@ -265,6 +267,10 @@ type imageSizeBucket struct {
 }
 
 var (
+	// microVMDurationBuckets cover MicroVM starts, which take milliseconds from a
+	// snapshot, and driver calls, which include graceful guest shutdowns.
+	microVMDurationBuckets = metrics.ExponentialBucketsRange(0.001, 60, 17)
+
 	podStartupDurationBuckets = []float64{0.5, 1, 2, 3, 4, 5, 6, 8, 10, 20, 30, 45, 60, 120, 180, 240, 300, 360, 480, 600, 900, 1200, 1800, 2700, 3600}
 	imagePullDurationBuckets  = []float64{1, 5, 10, 20, 30, 60, 120, 180, 240, 300, 360, 480, 600, 900, 1200, 1800, 2700, 3600}
 	// imageSizeBuckets has the labels to be associated with image_pull_duration_seconds metric. For example, if the size of
@@ -350,6 +356,28 @@ var (
 			Buckets:        podStartupDurationBuckets,
 			StabilityLevel: metrics.ALPHA,
 		},
+	)
+	// MicroVMStartDuration is a Histogram that tracks how long MicroVMs take to start.
+	MicroVMStartDuration = metrics.NewHistogram(
+		&metrics.HistogramOpts{
+			Subsystem:      KubeletSubsystem,
+			Name:           MicroVMStartDurationKey,
+			Help:           "Duration in seconds from kubelet seeing a MicroVM for the first time to the MicroVM running",
+			Buckets:        microVMDurationBuckets,
+			StabilityLevel: metrics.ALPHA,
+		},
+	)
+	// MicroVMDriverOperationsDuration is a HistogramVec that tracks the calls to the
+	// MicroVM driver, by method and result.
+	MicroVMDriverOperationsDuration = metrics.NewHistogramVec(
+		&metrics.HistogramOpts{
+			Subsystem:      KubeletSubsystem,
+			Name:           MicroVMDriverOperationsDurationKey,
+			Help:           "Duration in seconds of the calls to the MicroVM driver",
+			Buckets:        microVMDurationBuckets,
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"method_name", "grpc_status_code"},
 	)
 	// PodStartSLIDuration is a Histogram that tracks the duration (in seconds) it takes for a single pod to run,
 	// excluding the time for image pulling. This metric should reflect the "Pod startup latency SLI" definition
@@ -1669,6 +1697,11 @@ func Register() {
 
 		if utilfeature.DefaultFeatureGate.Enabled(features.SecurityProfileOCI) {
 			legacyregistry.MustRegister(SecurityProfilePullDuration)
+		}
+
+		if utilfeature.DefaultFeatureGate.Enabled(features.MicroVM) {
+			legacyregistry.MustRegister(MicroVMStartDuration)
+			legacyregistry.MustRegister(MicroVMDriverOperationsDuration)
 		}
 
 		if utilfeature.DefaultFeatureGate.Enabled(features.ImageVolume) {

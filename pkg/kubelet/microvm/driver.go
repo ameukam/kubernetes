@@ -79,7 +79,9 @@ func (m *Manager) runDriver(ctx context.Context) {
 // driver stays silent for two heartbeat intervals.
 func (m *Manager) listAndWatch(ctx context.Context, drv drvapi.MicroVMDriverClient) error {
 	cctx, cancel := context.WithTimeout(ctx, driverCallTimeout)
+	begin := time.Now()
 	info, err := drv.GetInfo(cctx, &drvapi.GetInfoRequest{})
+	observeDriverCall("GetInfo", begin, err)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("GetInfo: %w", err)
@@ -98,7 +100,9 @@ func (m *Manager) listAndWatch(ctx context.Context, drv drvapi.MicroVMDriverClie
 	m.startedWhileListing = map[types.UID]*drvapi.VMStatus{}
 	m.mu.Unlock()
 	cctx, cancel = context.WithTimeout(ctx, driverCallTimeout)
+	begin = time.Now()
 	list, err := drv.ListVMs(cctx, &drvapi.ListVMsRequest{})
+	observeDriverCall("ListVMs", begin, err)
 	cancel()
 	if err != nil {
 		m.mu.Lock()

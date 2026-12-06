@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc/status"
+
 	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -33,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	drvapi "k8s.io/kubelet/pkg/apis/microvm/v1alpha1"
 	apivalidation "k8s.io/kubernetes/pkg/apis/core/validation"
+	"k8s.io/kubernetes/pkg/kubelet/metrics"
 )
 
 const (
@@ -92,8 +95,20 @@ func (m *Manager) writeStatus(ctx context.Context, vm *computev1alpha1.MicroVM, 
 	}
 	m.mu.Lock()
 	m.written[vm.UID] = writtenStatus{basedOn: vm.ResourceVersion, status: want}
+	seen, starting := m.firstSeen[vm.UID]
+	if want.Phase != "" {
+		delete(m.firstSeen, vm.UID)
+	}
 	m.mu.Unlock()
+	if starting && want.Phase == computev1alpha1.MicroVMRunning {
+		metrics.MicroVMStartDuration.Observe(time.Since(seen).Seconds())
+	}
 	return nil
+}
+
+// observeDriverCall records the duration and result of a call to the driver.
+func observeDriverCall(method string, start time.Time, err error) {
+	metrics.MicroVMDriverOperationsDuration.WithLabelValues(method, status.Code(err).String()).Observe(time.Since(start).Seconds())
 }
 
 // statusFor maps the driver's view of a guest to MicroVM status. A guest that is

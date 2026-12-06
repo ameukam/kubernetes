@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -193,7 +194,9 @@ func (m *Manager) start(ctx context.Context, vm *computev1alpha1.MicroVM) error 
 	if drv == nil {
 		return errNotSynced
 	}
+	begin := time.Now()
 	resp, err := drv.RunVM(cctx, req)
+	observeDriverCall("RunVM", begin, err)
 	if err != nil {
 		switch status.Code(err) {
 		case codes.InvalidArgument, codes.AlreadyExists, codes.FailedPrecondition, codes.ResourceExhausted:
