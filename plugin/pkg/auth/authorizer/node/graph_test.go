@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	certsv1 "k8s.io/api/certificates/v1"
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -1055,6 +1056,42 @@ func TestIndex2(t *testing.T) {
 			},
 			expectedIndex: map[string][]string{},
 		},
+		{
+			desc:          "microvm adding and binding",
+			startingGraph: NewTestGraph(),
+			graphTransformer: func(g *Graph) {
+				g.AddMicroVM(microVM("ns", "vm1", "node1"))
+				g.AddMicroVM(microVM("ns", "vm2", "node2"))
+				g.AddMicroVM(microVM("ns", "vm3", ""))
+				g.AddMicroVM(microVM("ns", "vm4", ""))
+				g.AddMicroVM(microVM("ns", "vm4", "node1")) // bound later by a scheduler
+			},
+			expectedGraph: map[string][]string{
+				"node:node1":     {},
+				"node:node2":     {},
+				"microvm:ns/vm1": {"node:node1"},
+				"microvm:ns/vm2": {"node:node2"},
+				"microvm:ns/vm4": {"node:node1"},
+			},
+			expectedIndex: map[string][]string{},
+		},
+		{
+			desc: "microvm deleting",
+			startingGraph: func() *Graph {
+				g := NewTestGraph()
+				g.AddMicroVM(microVM("ns", "vm1", "node1"))
+				g.AddMicroVM(microVM("ns", "vm2", "node2"))
+				return g
+			}(),
+			graphTransformer: func(g *Graph) {
+				g.DeleteMicroVM("ns", "vm2")
+			},
+			expectedGraph: map[string][]string{
+				"node:node1":     {},
+				"microvm:ns/vm1": {"node:node1"},
+			},
+			expectedIndex: map[string][]string{},
+		},
 	}
 
 	for _, tc := range cases {
@@ -1063,6 +1100,13 @@ func TestIndex2(t *testing.T) {
 			expectGraph(t, tc.startingGraph, tc.expectedGraph)
 			expectIndex(t, tc.startingGraph, tc.expectedIndex)
 		})
+	}
+}
+
+func microVM(namespace, name, nodeName string) *computev1alpha1.MicroVM {
+	return &computev1alpha1.MicroVM{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(name + "uid")},
+		Spec:       computev1alpha1.MicroVMSpec{NodeName: nodeName},
 	}
 }
 
