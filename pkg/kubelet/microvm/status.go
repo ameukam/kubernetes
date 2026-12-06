@@ -27,6 +27,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	computev1alpha1 "k8s.io/api/compute/v1alpha1"
+	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -103,7 +104,32 @@ func (m *Manager) writeStatus(ctx context.Context, vm *computev1alpha1.MicroVM, 
 	if starting && want.Phase == computev1alpha1.MicroVMRunning {
 		metrics.MicroVMStartDuration.Observe(time.Since(seen).Seconds())
 	}
+	if want.Phase == computev1alpha1.MicroVMFailed && vm.Status.Phase != computev1alpha1.MicroVMFailed && len(want.Conditions) > 0 {
+		msg := want.Conditions[0].Message
+		if msg == "" {
+			msg = "The MicroVM failed."
+		}
+		m.event(vm, v1.EventTypeWarning, want.Conditions[0].Reason, msg)
+	}
 	return nil
+}
+
+// event records an event on a MicroVM. The reference is built here because the
+// kubelet's scheme does not know the compute.k8s.io types.
+func (m *Manager) event(vm *computev1alpha1.MicroVM, eventType, reason, msg string) {
+	if m.cfg.Recorder == nil || !m.events.Allow() {
+		return
+	}
+	if len(msg) > maxEventMessageLength {
+		msg = strings.ToValidUTF8(msg[:maxEventMessageLength], "")
+	}
+	m.cfg.Recorder.Event(&v1.ObjectReference{
+		APIVersion: computev1alpha1.SchemeGroupVersion.String(),
+		Kind:       "MicroVM",
+		Namespace:  vm.Namespace,
+		Name:       vm.Name,
+		UID:        vm.UID,
+	}, eventType, reason, msg)
 }
 
 // observeDriverCall records the duration and result of a call to the driver.

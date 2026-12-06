@@ -30,11 +30,13 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/time/rate"
 
 	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/client-go/util/workqueue"
 	drvapi "k8s.io/kubelet/pkg/apis/microvm/v1alpha1"
 )
@@ -57,7 +59,14 @@ const (
 	quietForbiddenRetries = 10
 	// resyncPeriod is how often every MicroVM is reconciled even without changes.
 	resyncPeriod = 5 * time.Minute
-	)
+	// eventRate and eventBurst limit the MicroVM events the manager records: a node
+	// restart fails every MicroVM at once, and the kubelet's event queue is shared
+	// with Pods. The MicroVMs' status keeps every reason.
+	eventRate  = 5
+	eventBurst = 50
+	// maxEventMessageLength caps event messages, which can carry driver text.
+	maxEventMessageLength = 1024
+)
 
 const (
 	// ReasonGuestLost is the reason of a MicroVM that failed because its driver no
@@ -91,6 +100,8 @@ type Config struct {
 	// ShuttingDown reports whether the node is shutting down; no MicroVM is started
 	// meanwhile. Nil means never.
 	ShuttingDown func() bool
+	// Recorder records the failures of MicroVMs as events. Nil records none.
+	Recorder record.EventRecorder
 }
 
 // Manager reconciles MicroVMs bound to this node with the driver.
@@ -113,6 +124,7 @@ type Manager struct {
 	stopped  map[types.UID]struct{}
 	// firstSeen holds when the MicroVMs that have not started yet were first seen.
 	firstSeen map[types.UID]time.Time
+	events    *rate.Limiter
 	// startedWhileListing holds the guests that RunVM reported while a ListVMs was
 	// in flight, and is nil otherwise: the list can predate them, and replacing the
 	// driver's view with it must not make them look lost.
@@ -153,6 +165,7 @@ func NewManager(cfg Config) *Manager {
 		stopping:      map[types.UID]struct{}{},
 		stopped:       map[types.UID]struct{}{},
 		firstSeen:     map[types.UID]time.Time{},
+		events:        rate.NewLimiter(eventRate, eventBurst),
 		driver:        cfg.Driver,
 		driverChanged: make(chan struct{}),
 	}

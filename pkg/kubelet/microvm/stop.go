@@ -23,6 +23,7 @@ import (
 	"time"
 
 	computev1alpha1 "k8s.io/api/compute/v1alpha1"
+	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -52,6 +53,12 @@ func (m *Manager) stopInBackground(ctx context.Context, uid types.UID, timeout t
 		if err != nil {
 			if !errors.Is(err, errNotSynced) {
 				klog.FromContext(ctx).Error(err, "Failed to stop and remove MicroVM guest", "uid", uid)
+				m.mu.Lock()
+				vm := m.desired[uid]
+				m.mu.Unlock()
+				if vm != nil {
+					m.event(vm, v1.EventTypeWarning, "FailedStop", fmt.Sprintf("Failed to stop and remove the guest: %v", err))
+				}
 			}
 			m.queue.AddRateLimited(uid)
 			return

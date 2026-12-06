@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clienttesting "k8s.io/client-go/testing"
+	"k8s.io/client-go/tools/record"
 	drvapi "k8s.io/kubelet/pkg/apis/microvm/v1alpha1"
 	microvmtesting "k8s.io/kubernetes/pkg/kubelet/microvm/testing"
 )
@@ -213,7 +214,8 @@ func TestDeletionStopsUnlistedGuest(t *testing.T) {
 // GuestLost instead of running again.
 func TestLostGuestFails(t *testing.T) {
 	d := microvmtesting.NewDriver()
-	h := start(t, d, Config{}, newVM("a", 1))
+	recorder := record.NewFakeRecorder(10)
+	h := start(t, d, Config{Recorder: recorder}, newVM("a", 1))
 	h.eventually("a running", func() bool { return running(h.get("a")) })
 	d.Reboot()
 	h.eventually("a failed", func() bool {
@@ -225,6 +227,9 @@ func TestLostGuestFails(t *testing.T) {
 	}
 	if run, _, _ := d.Counts(); run != 1 {
 		t.Errorf("RunVM called %d times, want 1: a lost guest must not run again", run)
+	}
+	if events := drain(recorder); len(events) != 1 || !strings.HasPrefix(events[0], "Warning "+ReasonGuestLost+" ") {
+		t.Errorf("events = %q, want one Warning %s", events, ReasonGuestLost)
 	}
 }
 
