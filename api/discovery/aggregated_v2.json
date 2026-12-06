@@ -2627,6 +2627,54 @@
           "version": "v1alpha1"
         }
       ]
+    },
+    {
+      "metadata": {
+        "name": "compute.k8s.io"
+      },
+      "versions": [
+        {
+          "freshness": "Current",
+          "resources": [
+            {
+              "resource": "microvms",
+              "responseKind": {
+                "group": "",
+                "kind": "MicroVM",
+                "version": ""
+              },
+              "scope": "Namespaced",
+              "singularResource": "microvm",
+              "subresources": [
+                {
+                  "responseKind": {
+                    "group": "",
+                    "kind": "MicroVM",
+                    "version": ""
+                  },
+                  "subresource": "status",
+                  "verbs": [
+                    "get",
+                    "patch",
+                    "update"
+                  ]
+                }
+              ],
+              "verbs": [
+                "create",
+                "delete",
+                "deletecollection",
+                "get",
+                "list",
+                "patch",
+                "update",
+                "watch"
+              ]
+            }
+          ],
+          "version": "v1alpha1"
+        }
+      ]
     }
   ],
   "kind": "APIGroupDiscoveryList",
