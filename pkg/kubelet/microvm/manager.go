@@ -70,6 +70,9 @@ const (
 // errNotSynced means a decision needs both the API view and the driver view.
 var errNotSynced = errors.New("waiting for the API server and the driver to sync")
 
+// errShuttingDown defers the start of a MicroVM while the node is shutting down.
+var errShuttingDown = errors.New("the node is shutting down")
+
 // Config configures a Manager.
 type Config struct {
 	// NodeName is this node; only MicroVMs bound to it are run.
@@ -85,6 +88,9 @@ type Config struct {
 	// OrphanStopTimeout is the graceful stop given to guests whose MicroVM no
 	// longer exists. Default 10s.
 	OrphanStopTimeout time.Duration
+	// ShuttingDown reports whether the node is shutting down; no MicroVM is started
+	// meanwhile. Nil means never.
+	ShuttingDown func() bool
 }
 
 // Manager reconciles MicroVMs bound to this node with the driver.

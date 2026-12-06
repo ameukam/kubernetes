@@ -88,7 +88,7 @@ func (m *Manager) processNext(ctx context.Context) bool {
 	if err := m.sync(ctx, uid); err != nil {
 		logger := klog.FromContext(ctx)
 		switch {
-		case errors.Is(err, errNotSynced):
+		case errors.Is(err, errNotSynced), errors.Is(err, errShuttingDown):
 		case apierrors.IsForbidden(err) && m.queue.NumRequeues(uid) < quietForbiddenRetries:
 			logger.V(4).Info("MicroVM write refused, retrying", "uid", uid, "err", err)
 		default:
@@ -156,12 +156,19 @@ func (m *Manager) sync(ctx context.Context, uid types.UID) error {
 		}
 		return m.start(ctx, vm)
 	default:
-		return m.writeStatus(ctx, vm, statusFor(vm, st))
+		want := statusFor(vm, st)
+		if st.GetState() == drvapi.VMState_STOPPED && m.shuttingDown() {
+			want = failedStatus(vm, ReasonNodeShutdown, nodeShutdownMessage)
+		}
+		return m.writeStatus(ctx, vm, want)
 	}
 }
 
 // start admits a MicroVM against the driver's capacity and asks the driver to run it.
 func (m *Manager) start(ctx context.Context, vm *computev1alpha1.MicroVM) error {
+	if m.shuttingDown() {
+		return errShuttingDown
+	}
 	if msg, ok := m.admit(); !ok {
 		return m.writeStatus(ctx, vm, failedStatus(vm, codes.ResourceExhausted.String(), msg))
 	}
