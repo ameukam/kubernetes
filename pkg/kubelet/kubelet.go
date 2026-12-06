@@ -114,6 +114,7 @@ import (
 	"k8s.io/kubernetes/pkg/kubelet/metrics"
 	"k8s.io/kubernetes/pkg/kubelet/metrics/collectors"
 	"k8s.io/kubernetes/pkg/kubelet/metrics/cri"
+	"k8s.io/kubernetes/pkg/kubelet/microvm"
 	"k8s.io/kubernetes/pkg/kubelet/network/dns"
 	"k8s.io/kubernetes/pkg/kubelet/nodeshutdown"
 	oomwatcher "k8s.io/kubernetes/pkg/kubelet/oom"
@@ -332,6 +333,7 @@ type Dependencies struct {
 	HeartbeatClient           clientset.Interface
 	OnHeartbeatFailure        func()
 	KubeClient                clientset.Interface
+	MicroVMClient             clientset.Interface
 	Mounter                   mount.Interface
 	HostUtil                  hostutil.HostUtils
 	OOMAdjuster               *oom.OOMAdjuster
@@ -1112,6 +1114,9 @@ func NewMainKubelet(ctx context.Context,
 		klet.getPluginsRegistrationDir(), /* sockDir */
 		kubeDeps.Recorder,
 	)
+	if kubeDeps.MicroVMClient != nil && utilfeature.DefaultFeatureGate.Enabled(features.MicroVM) {
+		klet.microVMManager = microvm.NewManager(microvm.Config{NodeName: string(nodeName), Client: kubeDeps.MicroVMClient})
+	}
 
 	// If the experimentalMounterPathFlag is set, we do not want to
 	// check node capabilities since the mount path is not the default
@@ -1711,6 +1716,10 @@ type Kubelet struct {
 	// use wait.NeverStop, while tests may inject a closable channel.
 	pluginManagerStopCh <-chan struct{}
 
+	// microVMManager runs the MicroVMs bound to this node. Nil unless the MicroVM
+	// feature gate is enabled.
+	microVMManager *microvm.Manager
+
 	// This flag sets a maximum number of images to report in the node status.
 	nodeStatusMaxImages int32
 
@@ -2011,6 +2020,10 @@ func (kl *Kubelet) initializeRuntimeDependentModules(ctx context.Context) {
 	// Adding Registration Callback function for DRA Plugin and Device Plugin
 	for name, handler := range kl.containerManager.GetPluginRegistrationHandlers() {
 		kl.pluginManager.AddHandler(name, handler)
+	}
+	if kl.microVMManager != nil {
+		kl.pluginManager.AddHandler(pluginwatcherapi.MicroVMDriver, kl.microVMManager.RegistrationHandler())
+		go kl.microVMManager.Run(ctx)
 	}
 
 	// Start the plugin manager
