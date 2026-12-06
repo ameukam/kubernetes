@@ -73,6 +73,7 @@ type managerImpl struct {
 	nodeShuttingDownMutex sync.Mutex
 	nodeShuttingDownNow   bool
 	podManager            *podManager
+	shutdownHooks         []func(ctx context.Context, gracePeriod time.Duration)
 
 	enableMetrics bool
 	storage       storage
@@ -101,6 +102,7 @@ func NewManager(conf *Config) Manager {
 		syncNodeStatus: conf.SyncNodeStatusFunc,
 		newDBusConn:    systemDbus,
 		podManager:     podManager,
+		shutdownHooks:  conf.ShutdownHooks,
 		enableMetrics:  utilfeature.DefaultFeatureGate.Enabled(features.GracefulNodeShutdownBasedOnPodPriority),
 		storage: localStorage{
 			Path: filepath.Join(conf.StateDirectory, localStorageStateFile),
@@ -385,5 +387,21 @@ func (m *managerImpl) processShutdownEvent(ctx context.Context) error {
 		}()
 	}
 
+	// The hooks have to finish before the inhibit lock is released.
+	defer m.startShutdownHooks(ctx)()
 	return m.podManager.killPods(ctx, activePods)
+}
+
+// startShutdownHooks runs the shutdown hooks in parallel with the grace period of the
+// lowest-priority Pods and returns a function that waits for them.
+func (m *managerImpl) startShutdownHooks(ctx context.Context) (wait func()) {
+	if len(m.shutdownHooks) == 0 || len(m.podManager.shutdownGracePeriodByPodPriority) == 0 {
+		return func() {}
+	}
+	gracePeriod := time.Duration(m.podManager.shutdownGracePeriodByPodPriority[0].ShutdownGracePeriodSeconds) * time.Second
+	var wg sync.WaitGroup
+	for _, hook := range m.shutdownHooks {
+		wg.Go(func() { hook(ctx, gracePeriod) })
+	}
+	return wg.Wait
 }
