@@ -51,6 +51,7 @@ const (
 	autoscalingGroup             = "autoscaling"
 	batchGroup                   = "batch"
 	certificatesGroup            = "certificates.k8s.io"
+	computeGroup                 = "compute.k8s.io"
 	coordinationGroup            = "coordination.k8s.io"
 	discoveryGroup               = "discovery.k8s.io"
 	extensionsGroup              = "extensions"
@@ -155,6 +156,9 @@ func viewRules() []rbacv1.PolicyRule {
 	if utilfeature.DefaultFeatureGate.Enabled(features.EvictionRequestAPI) {
 		rules = append(rules, rbacv1helpers.NewRule(Read...).Groups(lifecycleGroup).Resources("evictionrequests", "evictions").RuleOrDie())
 	}
+	if utilfeature.DefaultFeatureGate.Enabled(features.MicroVM) {
+		rules = append(rules, rbacv1helpers.NewRule(Read...).Groups(computeGroup).Resources("microvms", "microvms/status").RuleOrDie())
+	}
 	return rules
 }
 
@@ -204,6 +208,10 @@ func editRules() []rbacv1.PolicyRule {
 	if utilfeature.DefaultFeatureGate.Enabled(features.EvictionRequestAPI) {
 		// "evictions" are in the domain of the system and should be only updated by the evictionrequest-controller. "evictionrequests" are user-scoped.
 		rules = append(rules, rbacv1helpers.NewRule(Write...).Groups(lifecycleGroup).Resources("evictionrequests").RuleOrDie())
+	}
+	if utilfeature.DefaultFeatureGate.Enabled(features.MicroVM) {
+		// microvms/status is written by the node running the MicroVM, not by users.
+		rules = append(rules, rbacv1helpers.NewRule(Write...).Groups(computeGroup).Resources("microvms").RuleOrDie())
 	}
 	return rules
 }
