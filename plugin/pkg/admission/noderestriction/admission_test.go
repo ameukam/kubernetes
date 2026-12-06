@@ -49,6 +49,7 @@ import (
 	kubeletapis "k8s.io/kubelet/pkg/apis"
 	authenticationapi "k8s.io/kubernetes/pkg/apis/authentication"
 	certificatesapi "k8s.io/kubernetes/pkg/apis/certificates"
+	computeapi "k8s.io/kubernetes/pkg/apis/compute"
 	"k8s.io/kubernetes/pkg/apis/coordination"
 	api "k8s.io/kubernetes/pkg/apis/core"
 	"k8s.io/kubernetes/pkg/apis/policy"
@@ -2812,6 +2813,91 @@ func TestAdmitResourceSlice(t *testing.T) {
 			a.run(t)
 		})
 
+	}
+}
+
+func TestAdmitMicroVM(t *testing.T) {
+	apiResource := computeapi.SchemeGroupVersion.WithResource("microvms")
+	nodename := "mynode"
+	mynode := &user.DefaultInfo{Name: "system:node:" + nodename, Groups: []string{"system:nodes"}}
+	vm := func(node string) *computeapi.MicroVM {
+		return &computeapi.MicroVM{
+			ObjectMeta: metav1.ObjectMeta{Name: "vm1", Namespace: "foo"},
+			Spec:       computeapi.MicroVMSpec{NodeName: node},
+		}
+	}
+	notOwned := `node "mynode" can only update or delete MicroVMs assigned to it`
+	onlyStatus := "may only update MicroVM status or delete MicroVMs"
+
+	tests := map[string]struct {
+		operation   admission.Operation
+		subresource string
+		options     runtime.Object
+		obj, oldObj runtime.Object
+		expectError string
+	}{
+		"status update of own MicroVM": {
+			operation:   admission.Update,
+			subresource: "status",
+			options:     &metav1.UpdateOptions{},
+			obj:         vm(nodename),
+			oldObj:      vm(nodename),
+		},
+		"status update of another node's MicroVM": {
+			operation:   admission.Update,
+			subresource: "status",
+			options:     &metav1.UpdateOptions{},
+			obj:         vm(nodename),
+			oldObj:      vm("othernode"),
+			expectError: notOwned,
+		},
+		"status update of an unscheduled MicroVM": {
+			operation:   admission.Update,
+			subresource: "status",
+			options:     &metav1.UpdateOptions{},
+			obj:         vm(nodename),
+			oldObj:      vm(""),
+			expectError: notOwned,
+		},
+		"spec update of own MicroVM": {
+			operation:   admission.Update,
+			options:     &metav1.UpdateOptions{},
+			obj:         vm(nodename),
+			oldObj:      vm(nodename),
+			expectError: onlyStatus,
+		},
+		"create": {
+			operation:   admission.Create,
+			options:     &metav1.CreateOptions{},
+			obj:         vm(nodename),
+			expectError: onlyStatus,
+		},
+		"delete own MicroVM": {
+			operation: admission.Delete,
+			options:   &metav1.DeleteOptions{},
+			oldObj:    vm(nodename),
+		},
+		"delete another node's MicroVM": {
+			operation:   admission.Delete,
+			options:     &metav1.DeleteOptions{},
+			oldObj:      vm("othernode"),
+			expectError: notOwned,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			attributes := admission.NewAttributesRecord(
+				test.obj, test.oldObj, schema.GroupVersionKind{},
+				"foo", "vm1", apiResource, test.subresource, test.operation, test.options, false, mynode)
+			a := &admitTestCase{
+				name:       name,
+				attributes: attributes,
+				features:   feature.DefaultFeatureGate,
+				err:        test.expectError,
+			}
+			a.run(t)
+		})
 	}
 }
 
