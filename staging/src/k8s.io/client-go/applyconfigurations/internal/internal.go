@@ -4332,6 +4332,117 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: notBefore
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+- name: io.k8s.api.compute.v1alpha1.MicroVM
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta
+      default: {}
+    - name: spec
+      type:
+        namedType: io.k8s.api.compute.v1alpha1.MicroVMSpec
+      default: {}
+    - name: status
+      type:
+        namedType: io.k8s.api.compute.v1alpha1.MicroVMStatus
+      default: {}
+- name: io.k8s.api.compute.v1alpha1.MicroVMAddress
+  map:
+    fields:
+    - name: ip
+      type:
+        scalar: string
+      default: ""
+- name: io.k8s.api.compute.v1alpha1.MicroVMBootSource
+  map:
+    fields:
+    - name: kernel
+      type:
+        namedType: io.k8s.api.compute.v1alpha1.MicroVMKernelSource
+    - name: snapshot
+      type:
+        namedType: io.k8s.api.compute.v1alpha1.MicroVMSnapshotSource
+    unions:
+    - fields:
+      - fieldName: kernel
+        discriminatorValue: Kernel
+      - fieldName: snapshot
+        discriminatorValue: Snapshot
+- name: io.k8s.api.compute.v1alpha1.MicroVMKernelSource
+  map:
+    fields:
+    - name: commandLine
+      type:
+        scalar: string
+    - name: kernel
+      type:
+        scalar: string
+      default: ""
+    - name: rootDisk
+      type:
+        scalar: string
+      default: ""
+- name: io.k8s.api.compute.v1alpha1.MicroVMResources
+  map:
+    fields:
+    - name: memory
+      type:
+        namedType: io.k8s.apimachinery.pkg.api.resource.Quantity
+    - name: vcpuCount
+      type:
+        scalar: numeric
+      default: 0
+- name: io.k8s.api.compute.v1alpha1.MicroVMSnapshotSource
+  map:
+    fields:
+    - name: name
+      type:
+        scalar: string
+      default: ""
+- name: io.k8s.api.compute.v1alpha1.MicroVMSpec
+  map:
+    fields:
+    - name: bootSource
+      type:
+        namedType: io.k8s.api.compute.v1alpha1.MicroVMBootSource
+      default: {}
+    - name: nodeName
+      type:
+        scalar: string
+    - name: resources
+      type:
+        namedType: io.k8s.api.compute.v1alpha1.MicroVMResources
+      default: {}
+- name: io.k8s.api.compute.v1alpha1.MicroVMStatus
+  map:
+    fields:
+    - name: addresses
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.api.compute.v1alpha1.MicroVMAddress
+          elementRelationship: atomic
+    - name: conditions
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Condition
+          elementRelationship: associative
+          keys:
+          - type
+    - name: observedGeneration
+      type:
+        scalar: numeric
+    - name: phase
+      type:
+        scalar: string
 - name: io.k8s.api.coordination.v1.Lease
   map:
     fields:
