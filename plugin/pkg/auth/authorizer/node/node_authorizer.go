@@ -30,6 +30,7 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/component-base/featuregate"
 	certsapi "k8s.io/kubernetes/pkg/apis/certificates"
+	computeapi "k8s.io/kubernetes/pkg/apis/compute"
 	coordapi "k8s.io/kubernetes/pkg/apis/coordination"
 	api "k8s.io/kubernetes/pkg/apis/core"
 	resourceapi "k8s.io/kubernetes/pkg/apis/resource"
@@ -96,6 +97,7 @@ var (
 	leaseResource         = coordapi.Resource("leases")
 	csiNodeResource       = storageapi.Resource("csinodes")
 	pcrResource           = certsapi.Resource("podcertificaterequests")
+	microVMResource       = computeapi.Resource("microvms")
 )
 
 func (r *NodeAuthorizer) RulesFor(ctx context.Context, user user.Info, namespace string) ([]authorizer.ResourceRuleInfo, []authorizer.NonResourceRuleInfo, bool, error) {
@@ -162,6 +164,11 @@ func (r *NodeAuthorizer) Authorize(ctx context.Context, attrs authorizer.Attribu
 		case pcrResource:
 			if r.features.Enabled(features.PodCertificateRequest) {
 				return r.authorizePodCertificateRequest(nodeName, attrs)
+			}
+			return authorizer.DecisionNoOpinion, "", nil
+		case microVMResource:
+			if r.features.Enabled(features.MicroVM) {
+				return r.authorizeMicroVM(nodeName, attrs)
 			}
 			return authorizer.DecisionNoOpinion, "", nil
 		}
@@ -356,6 +363,43 @@ func (r *NodeAuthorizer) authorizeCSINode(nodeName string, attrs authorizer.Attr
 	}
 
 	return authorizer.DecisionAllow, "", nil
+}
+
+// authorizeMicroVM authorizes node requests to MicroVM compute.k8s.io/microvms.
+// A node may list and watch the MicroVMs assigned to it, report their status, and delete
+// them once their guest is stopped. It cannot create, read by name or change the spec of
+// any MicroVM. Status writes and deletes need a MicroVM -> Node edge in the graph, so they
+// do not depend on the noderestriction admission plugin, which checks the same binding on
+// the stored object.
+func (r *NodeAuthorizer) authorizeMicroVM(nodeName string, attrs authorizer.Attributes) (authorizer.Decision, string, error) {
+	verb := attrs.GetVerb()
+	switch attrs.GetSubresource() {
+	case "":
+		if verb == "delete" {
+			return r.authorize(nodeName, microVMVertexType, attrs)
+		}
+		if verb != "list" && verb != "watch" {
+			klog.V(2).Infof("NODE DENY: '%s' %#v", nodeName, attrs)
+			return authorizer.DecisionNoOpinion, "can only list/watch/delete microvms and update microvms/status", nil
+		}
+		reqs, _ := attrs.GetFieldSelector()
+		for _, req := range reqs {
+			if req.Field == computeapi.MicroVMSelectorNodeName && req.Operator == selection.Equals && req.Value == nodeName {
+				return authorizer.DecisionAllow, "", nil
+			}
+		}
+		klog.V(2).Infof("NODE DENY: '%s' %#v", nodeName, attrs)
+		return authorizer.DecisionNoOpinion, "can only list/watch microvms with a spec.nodeName field selector for this node", nil
+	case "status":
+		if verb != "update" && verb != "patch" {
+			klog.V(2).Infof("NODE DENY: '%s' %#v", nodeName, attrs)
+			return authorizer.DecisionNoOpinion, "can only update or patch microvms/status", nil
+		}
+		return r.authorize(nodeName, microVMVertexType, attrs)
+	default:
+		klog.V(2).Infof("NODE DENY: '%s' %#v", nodeName, attrs)
+		return authorizer.DecisionNoOpinion, "cannot authorize microvms subresources other than status", nil
+	}
 }
 
 // authorizeResourceSlice authorizes node requests to ResourceSlice resource.k8s.io/resourceslices

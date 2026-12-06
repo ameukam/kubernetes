@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"time"
 
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -236,6 +237,7 @@ func BuildGenericConfig(
 		genericConfig.APIServerID,
 		versionedInformers,
 		clientgoExternalClient,
+		genericConfig.MergedResourceConfig,
 	)
 	if err != nil {
 		lastErr = fmt.Errorf("invalid authorization config: %w", err)
@@ -260,7 +262,7 @@ func BuildGenericConfig(
 }
 
 // BuildAuthorizer constructs the authorizer. If authorization is not set in s, it returns nil, nil, false, nil
-func BuildAuthorizer(ctx context.Context, s options.CompletedOptions, egressSelector *egressselector.EgressSelector, apiserverID string, versionedInformers clientgoinformers.SharedInformerFactory, client clientgoclientset.Interface) (authorizer.Authorizer, authorizer.RuleResolver, bool, error) {
+func BuildAuthorizer(ctx context.Context, s options.CompletedOptions, egressSelector *egressselector.EgressSelector, apiserverID string, versionedInformers clientgoinformers.SharedInformerFactory, client clientgoclientset.Interface, resourceConfig *serverstorage.ResourceConfig) (authorizer.Authorizer, authorizer.RuleResolver, bool, error) {
 	authorizationConfig, err := s.Authorization.ToAuthorizationConfig(versionedInformers, client)
 	if err != nil {
 		return nil, nil, false, err
@@ -268,6 +270,7 @@ func BuildAuthorizer(ctx context.Context, s options.CompletedOptions, egressSele
 	if authorizationConfig == nil {
 		return nil, nil, false, nil
 	}
+	authorizationConfig.MicroVMsServed = resourceConfig != nil && resourceConfig.ResourceEnabled(computev1alpha1.SchemeGroupVersion.WithResource("microvms"))
 
 	if egressSelector != nil {
 		egressDialer, err := egressSelector.Lookup(egressselector.ControlPlane.AsNetworkContext())
