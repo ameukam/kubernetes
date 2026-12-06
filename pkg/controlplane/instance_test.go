@@ -76,6 +76,7 @@ import (
 	autoscalingrest "k8s.io/kubernetes/pkg/registry/autoscaling/rest"
 	batchrest "k8s.io/kubernetes/pkg/registry/batch/rest"
 	certificatesrest "k8s.io/kubernetes/pkg/registry/certificates/rest"
+	computerest "k8s.io/kubernetes/pkg/registry/compute/rest"
 	corerest "k8s.io/kubernetes/pkg/registry/core/rest"
 	discoveryrest "k8s.io/kubernetes/pkg/registry/discovery/rest"
 	lifecyclerest "k8s.io/kubernetes/pkg/registry/lifecycle/rest"
@@ -562,7 +563,8 @@ func TestGenericStorageProviders(t *testing.T) {
 			storagerest.RESTStorageProvider,
 			appsrest.StorageProvider,
 			resourcerest.RESTStorageProvider,
-			lifecyclerest.RESTStorageProvider:
+			lifecyclerest.RESTStorageProvider,
+			computerest.RESTStorageProvider:
 			// all these are non-generic, but kube specific
 			continue
 		default:
