@@ -792,6 +792,13 @@ const (
 	// Enables kubelet to support memory QoS with cgroups v2.
 	MemoryQoS featuregate.Feature = "MemoryQoS"
 
+	// owner: @ameukam
+	// kep: https://kep.k8s.io/6549
+	//
+	// Serves the compute.k8s.io MicroVM API: lightweight VMs that run on a node
+	// without being Pods and without the container runtime interface.
+	MicroVM featuregate.Feature = "MicroVM"
+
 	// owner: torredil
 	// kep: https://kep.k8s.io/4876
 	//
@@ -1882,6 +1889,10 @@ var defaultVersionedKubernetesFeatureGates = map[featuregate.Feature]featuregate
 		{Version: version.MustParse("1.37"), Default: true, PreRelease: featuregate.Beta},
 	},
 
+	MicroVM: {
+		{Version: version.MustParse("1.38"), Default: false, PreRelease: featuregate.Alpha},
+	},
+
 	MutableCSINodeAllocatableCount: {
 		{Version: version.MustParse("1.33"), Default: false, PreRelease: featuregate.Alpha},
 		{Version: version.MustParse("1.34"), Default: false, PreRelease: featuregate.Beta},
@@ -2748,6 +2759,8 @@ var defaultKubernetesFeatureGateDependencies = map[featuregate.Feature][]feature
 	MaxUnavailableStatefulSet: {},
 
 	MemoryQoS: {},
+
+	MicroVM: {},
 
 	MutableCSINodeAllocatableCount: {},
 
