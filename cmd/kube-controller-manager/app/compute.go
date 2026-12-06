@@ -22,6 +22,7 @@ import (
 
 	"k8s.io/component-base/featuregate"
 	"k8s.io/kubernetes/cmd/kube-controller-manager/names"
+	"k8s.io/kubernetes/pkg/controller/microvmendpoints"
 	"k8s.io/kubernetes/pkg/controller/microvmnode"
 	"k8s.io/kubernetes/pkg/features"
 	"k8s.io/utils/clock"
@@ -34,6 +35,9 @@ const (
 	// microVMNodeQuarantine matches the pod garbage collector's wait before it treats
 	// a node as deleted.
 	microVMNodeQuarantine = 40 * time.Second
+	// microVMEndpointsWorkers is fixed for the same reason; each worker handles one
+	// Service at a time.
+	microVMEndpointsWorkers = 5
 )
 
 func newMicroVMNodeControllerDescriptor() *ControllerDescriptor {
@@ -61,5 +65,33 @@ func newMicroVMNodeController(ctx context.Context, controllerContext ControllerC
 	}
 	return newControllerLoop(func(ctx context.Context) {
 		controller.Run(ctx, microVMNodeWorkers)
+	}, controllerName), nil
+}
+
+func newMicroVMEndpointsControllerDescriptor() *ControllerDescriptor {
+	return &ControllerDescriptor{
+		name:                 names.MicroVMEndpointsController,
+		constructor:          newMicroVMEndpointsController,
+		requiredFeatureGates: []featuregate.Feature{features.MicroVM},
+	}
+}
+
+func newMicroVMEndpointsController(ctx context.Context, controllerContext ControllerContext, controllerName string) (Controller, error) {
+	client, err := controllerContext.NewClient(names.MicroVMEndpointsController)
+	if err != nil {
+		return nil, err
+	}
+	controller, err := microvmendpoints.New(
+		client,
+		controllerContext.InformerFactory.Core().V1().Services(),
+		controllerContext.InformerFactory.Compute().V1alpha1().MicroVMs(),
+		controllerContext.InformerFactory.Discovery().V1().EndpointSlices(),
+		controllerContext.InformerFactory.Core().V1().Nodes(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return newControllerLoop(func(ctx context.Context) {
+		controller.Run(ctx, microVMEndpointsWorkers)
 	}, controllerName), nil
 }

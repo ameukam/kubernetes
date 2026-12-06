@@ -117,6 +117,7 @@ func TestControllerNamesDeclaration(t *testing.T) {
 		names.EvictionRequestController,
 		names.ImperativeEvictionResponderController,
 		names.MicroVMNodeController,
+		names.MicroVMEndpointsController,
 	)
 
 	for _, name := range KnownControllers() {

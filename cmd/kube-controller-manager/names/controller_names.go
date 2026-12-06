@@ -94,4 +94,5 @@ const (
 	EvictionRequestController                          = "evictionrequest-controller"
 	ImperativeEvictionResponderController              = "imperative-eviction-responder-controller"
 	MicroVMNodeController                              = "microvm-node-controller"
+	MicroVMEndpointsController                         = "microvm-endpoints-controller"
 )
