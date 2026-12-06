@@ -28,6 +28,7 @@ import (
 	"time"
 
 	apps "k8s.io/api/apps/v1"
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -88,6 +89,10 @@ const (
 
 	// PodNodeNameKeyIndex is the name of the index used by PodInformer to index pods by their node name.
 	PodNodeNameKeyIndex = "spec.nodeName"
+
+	// MicroVMNodeNameKeyIndex is the name of the index used by MicroVM informers to
+	// index MicroVMs by their node name.
+	MicroVMNodeNameKeyIndex = "spec.nodeName"
 
 	// PodControllerIndex is the name for the Pod store's index function,
 	// which indexes by the key returned from PodControllerIndexKey.
@@ -1149,6 +1154,23 @@ func AddPodNodeNameIndexer(podInformer cache.SharedIndexInformer) error {
 				return []string{}, nil
 			}
 			return []string{pod.Spec.NodeName}, nil
+		},
+	})
+}
+
+// AddMicroVMNodeNameIndexer indexes MicroVMs by spec.nodeName, unless the informer
+// already has that index.
+func AddMicroVMNodeNameIndexer(informer cache.SharedIndexInformer) error {
+	if _, exists := informer.GetIndexer().GetIndexers()[MicroVMNodeNameKeyIndex]; exists {
+		return nil
+	}
+	return informer.AddIndexers(cache.Indexers{
+		MicroVMNodeNameKeyIndex: func(obj any) ([]string, error) {
+			vm, ok := obj.(*computev1alpha1.MicroVM)
+			if !ok || vm.Spec.NodeName == "" {
+				return nil, nil
+			}
+			return []string{vm.Spec.NodeName}, nil
 		},
 	})
 }
