@@ -22,6 +22,7 @@ import (
 	"time"
 
 	certsv1 "k8s.io/api/certificates/v1"
+	computev1alpha1 "k8s.io/api/compute/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	resourceapi "k8s.io/api/resource/v1"
 	storagev1 "k8s.io/api/storage/v1"
@@ -32,10 +33,12 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
 	certsv1informers "k8s.io/client-go/informers/certificates/v1"
+	computev1alpha1informers "k8s.io/client-go/informers/compute/v1alpha1"
 	corev1informers "k8s.io/client-go/informers/core/v1"
 	resourceinformers "k8s.io/client-go/informers/resource/v1"
 	storageinformers "k8s.io/client-go/informers/storage/v1"
 	certsv1listers "k8s.io/client-go/listers/certificates/v1"
+	computev1alpha1listers "k8s.io/client-go/listers/compute/v1alpha1"
 	corev1listers "k8s.io/client-go/listers/core/v1"
 	resourcev1listers "k8s.io/client-go/listers/resource/v1"
 	storagev1listers "k8s.io/client-go/listers/storage/v1"
@@ -55,12 +58,14 @@ type graphPopulator struct {
 	attachmentQueue workqueue.TypedRateLimitingInterface[types.NamespacedName]
 	sliceQueue      workqueue.TypedRateLimitingInterface[types.NamespacedName]
 	pcrQueue        workqueue.TypedRateLimitingInterface[types.NamespacedName]
+	microVMQueue    workqueue.TypedRateLimitingInterface[types.NamespacedName]
 
 	podLister        corev1listers.PodLister
 	pvLister         corev1listers.PersistentVolumeLister
 	attachmentLister storagev1listers.VolumeAttachmentLister
 	sliceLister      resourcev1listers.ResourceSliceLister
 	pcrLister        certsv1listers.PodCertificateRequestLister
+	microVMLister    computev1alpha1listers.MicroVMLister
 }
 
 func newRateLimitingQueue(name string) workqueue.TypedRateLimitingInterface[types.NamespacedName] {
@@ -81,6 +86,7 @@ func AddGraphEventHandlers(
 	attachments storageinformers.VolumeAttachmentInformer,
 	slices resourceinformers.ResourceSliceInformer,
 	pcrs certsv1informers.PodCertificateRequestInformer,
+	microVMs computev1alpha1informers.MicroVMInformer,
 ) {
 	g := &graphPopulator{
 		graph:            graph,
@@ -140,6 +146,19 @@ func AddGraphEventHandlers(
 			DeleteFunc: g.deletePCR,
 		})
 		synced = append(synced, pcrHandler.HasSynced)
+	}
+
+	if microVMs != nil {
+		g.microVMQueue = newRateLimitingQueue("node_authorizer_microvms")
+		g.microVMLister = microVMs.Lister()
+		queues = append(queues, g.microVMQueue)
+		workers = append(workers, g.runMicroVMWorker)
+		microVMHandler, _ := microVMs.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+			AddFunc:    g.addMicroVM,
+			UpdateFunc: g.updateMicroVM,
+			DeleteFunc: g.deleteMicroVM,
+		})
+		synced = append(synced, microVMHandler.HasSynced)
 	}
 
 	go func() {
@@ -323,6 +342,53 @@ func (g *graphPopulator) deletePCR(obj any) {
 		return
 	}
 	g.pcrQueue.Add(types.NamespacedName{Namespace: pcr.Namespace, Name: pcr.Name})
+}
+
+func (g *graphPopulator) addMicroVM(obj any) {
+	g.updateMicroVM(nil, obj)
+}
+
+func (g *graphPopulator) updateMicroVM(oldObj, obj any) {
+	vm, ok := obj.(*computev1alpha1.MicroVM)
+	if !ok {
+		klog.Infof("unexpected type %T", obj)
+		return
+	}
+	// spec.nodeName can only go from unset to set, so other updates, including
+	// every status write, leave the graph unchanged.
+	if old, ok := oldObj.(*computev1alpha1.MicroVM); ok && old.Spec.NodeName == vm.Spec.NodeName && old.UID == vm.UID {
+		return
+	}
+	g.microVMQueue.Add(types.NamespacedName{Namespace: vm.Namespace, Name: vm.Name})
+}
+
+func (g *graphPopulator) deleteMicroVM(obj any) {
+	if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+		obj = tombstone.Obj
+	}
+	vm, ok := obj.(*computev1alpha1.MicroVM)
+	if !ok {
+		klog.Infof("unexpected type %T", obj)
+		return
+	}
+	g.microVMQueue.Add(types.NamespacedName{Namespace: vm.Namespace, Name: vm.Name})
+}
+
+func (g *graphPopulator) runMicroVMWorker() {
+	runWorker(g.microVMQueue, g.processMicroVMKey)
+}
+
+func (g *graphPopulator) processMicroVMKey(key types.NamespacedName) error {
+	vm, err := g.microVMLister.MicroVMs(key.Namespace).Get(key.Name)
+	if errors.IsNotFound(err) {
+		g.graph.DeleteMicroVM(key.Namespace, key.Name)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	g.graph.AddMicroVM(vm)
+	return nil
 }
 
 func runWorker(queue workqueue.TypedRateLimitingInterface[types.NamespacedName], processKey func(types.NamespacedName) error) {
