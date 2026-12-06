@@ -265,6 +265,19 @@ func buildControllerRoles() ([]rbacv1.ClusterRole, []rbacv1.ClusterRoleBinding) 
 			Rules:      rules,
 		})
 	}
+	if utilfeature.DefaultFeatureGate.Enabled(features.MicroVM) {
+		addControllerRole(&controllerRoles, &controllerRoleBindings, rbacv1.ClusterRole{
+			// Same name as in k8s.io/kubernetes/cmd/kube-controller-manager/names.
+			ObjectMeta: metav1.ObjectMeta{Name: saRolePrefix + "microvm-node-controller"},
+			Rules: []rbacv1.PolicyRule{
+				rbacv1helpers.NewRule("get", "list", "watch").Groups(legacyGroup).Resources("nodes").RuleOrDie(),
+				// Deletes the MicroVMs of deleted nodes.
+				rbacv1helpers.NewRule("get", "list", "watch", "delete").Groups(computeGroup).Resources("microvms").RuleOrDie(),
+				// Marks the MicroVMs of not-ready nodes not ready.
+				rbacv1helpers.NewRule("update").Groups(computeGroup).Resources("microvms/status").RuleOrDie(),
+			},
+		})
+	}
 	if utilfeature.DefaultFeatureGate.Enabled(features.DRAResourcePoolStatus) {
 		addControllerRole(&controllerRoles, &controllerRoleBindings, rbacv1.ClusterRole{
 			// Same name as in k8s.io/kubernetes/cmd/kube-controller-manager/names.
